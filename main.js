@@ -1974,7 +1974,8 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     const els = loot ? [...fallen].filter(([t, f]) => f.rim.visible).map(([t, f]) => f.tag) : [...(roomOn ? $('room') : document).querySelectorAll('[data-hint]')].filter(el => roomOn || !el.closest('#hudRow') || el.closest('#picked')).sort((a, b) => inAp(b) - inAp(a));
     let apX = $('pAp').getBoundingClientRect().right + 6;
     // In the room the named things stand close (the bracket's cards, button and build row): a label keeps off all of them too (14-5.7-1, room 9).
-    if (roomOn) for (const el of els) { const r = el.getBoundingClientRect(); if (r.width) placed.push(rect(r)); }
+    if (roomOn) for (const el of [...els, ...$('room').querySelectorAll('.lhd')]) { const r = el.getBoundingClientRect(); if (r.width) placed.push(rect(r)); } // the loadout's titles too
+    if ($('tip').classList.contains('on')) placed.push(rect($('tip').getBoundingClientRect())); // a board kept up while looking (a weapon's, over the reroll): no name over its title
     // Hotbar names stand in two staggered rows over the cells, every other cell a row higher: a name may take two cells' width (22-6).
     const cells = [...$('bar').querySelectorAll('.hc')], pitch = cells.length > 1 ? cells[1].getBoundingClientRect().left - cells[0].getBoundingClientRect().left : 60;
     for (const el of els) { // the room covers the duel screen
@@ -2394,7 +2395,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     if (el.closest('.rshop')) { const h = t.offsetHeight; t.style.left = (r.left + r.width / 2 - w / 2) + 'px'; t.style.top = (r.top - h - 10 >= 8 ? r.top - h - 10 : r.bottom + 10) + 'px'; keepIn(t); return termBoard(); }
     const box = (el.closest('#rBody, .rpop, #end .box') || el).getBoundingClientRect();
     // A reward card: at the mouse, or at the card's middle for the keyboard's cursor (duel-screen 22-20.5).
-    if (el.matches('.ecard')) { const p = cardPt || { x: r.left + r.width / 2, y: r.top + r.height / 2 }; t.style.left = p.x + uiPx(14) + 'px'; t.style.top = p.y + uiPx(14) + 'px'; keepIn(t); return termBoard(); }
+    if (el.matches('.ecard')) { const h = t.offsetHeight, g = uiPx(10); t.style.left = (r.left + r.width / 2 - w / 2) + 'px'; t.style.top = (r.bottom + g + h <= innerHeight - 8 ? r.bottom + g : r.top - h - g) + 'px'; keepIn(t); return termBoard(); } // under the card, off its name and the next card's
     // The loadout window: from the right window on, never over the left one, and under or over the square in it; Ctrl's cards fit beside (12-4.3).
     if (el.closest('.lwin')) {
       const have = $('rBody').querySelector('.have'), h = t.offsetHeight, one = !t.querySelector('.rcmp'), x = Math.min(have.getBoundingClientRect().left - uiPx(10), innerWidth - 8 - (one ? 2 * w + 6 : w));
