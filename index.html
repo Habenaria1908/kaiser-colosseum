@@ -143,7 +143,7 @@
   .hc { position:relative; width:46px; height:50px; padding:0 0 6px; display:grid; place-items:center; }
   .hc img { width:32px; height:32px; display:block; } .hc img:is(.rpic, .rwpn) { object-fit:contain; } .hc img.rwpn { transform:translate(var(--tx, 0), var(--ty, 0)) rotate(45deg) scale(var(--s, 1.2)); } /* gear in an item slot: its own drawing */
   .hc kbd { position:absolute; top:-8px; left:-6px; font:13px/1 "Jua","Malgun Gothic",sans-serif; background:var(--ink); color:var(--hide2); border-radius:4px; padding:2px 4px; }
-  .hc .cost { position:absolute; left:0; right:0; bottom:-8px; display:flex; justify-content:center; white-space:nowrap; } #bar .hc .cost { top:calc(100% + 4px); bottom:auto; } /* hotbar: off the slot frame and the panel's gold line, in the gap between (duel-screen v2.46 18-2.2-1) */
+  .hc > .cost { position:absolute; left:0; right:0; bottom:-8px; display:flex; justify-content:center; white-space:nowrap; } #bar .hc > .cost { top:calc(100% + 4px); bottom:auto; } /* hotbar: off the slot frame and the panel's gold line, in the gap between (duel-screen v2.46 18-2.2-1) */
   .hc .cost i { width:9px; height:9px; border-width:1.5px; margin:0; }
   .hc .beads { position:absolute; top:-2px; right:-2px; display:grid; gap:1px; } /* uses left this duel: wood beads (22-31) */
   .hc .beads i { width:9px; height:9px; box-sizing:border-box; border:1.5px solid var(--ink); border-radius:50%; background:#b9783f; } .hc .beads i.off { background:#2b211a; border-color:#6b5a45; }
