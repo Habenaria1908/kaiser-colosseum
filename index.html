@@ -473,6 +473,9 @@
   #hudRow > #go kbd { display:none; } /* Enter still works; the button shows no words (22-9.4 changed by the 2026-12-13 decision) */
   #hudRow > #go:hover:not(:disabled) { border-image:none; font-size:15px; background:url(assets/ui/duel_turn_disc_hover.png) center / contain no-repeat; } /* '턴 시작' in one small line in place of the hourglass */
   /* Title (stage-screens.md 3): up from the first paint; a bar fills while the game is received, then the button takes its place */
+  /* The cell's mouse guide (room-screen v0.104 10-2.4-3): bottom middle, always, but not over a menu board, the reward window, a hint or the pause menu */
+  #mouseHelp { position:fixed; left:50%; bottom:14px; transform:translateX(-50%); display:none; align-items:center; gap:8px; font-size:15px; color:#bfa77a; z-index:30; pointer-events:none; white-space:nowrap; }
+  #mouseHelp img { height:40px; } #mouseHelp span + :is(img, span) { margin-left:20px; } body.inRoom #mouseHelp { display:flex; } body:has(#room.open, #end.on, #hint.on, #menu.on) #mouseHelp { display:none; }
   #title { position:fixed; inset:0; z-index:40; display:none; background:#000; color:#f3e6c8; } #title.on { display:grid; place-content:center; justify-items:center; gap:16px; }
   /* On black: the user's picture from 2% to 75% down, kept in ratio and centred; the name under it, over the button row (stage-screens v0.75 3-1) */
   #tArt { position:absolute; left:0; right:0; top:2vh; bottom:25vh; background:url(assets/ui/title_art.png) center / contain no-repeat; pointer-events:none; }
@@ -688,6 +691,7 @@
 </div><div id="tRow" hidden><button id="tNew" class="mbtn red">새 게임</button><div id="tGoBox"><button id="tGo" class="mbtn">이어하기</button></div><button id="tCred" class="mbtn">크레딧</button></div>
 <div id="tContWin" hidden><div class="box"><div id="tContText"></div><div class="tb"><button id="tCCancel" class="mbtn">취소</button><button id="tCGo" class="mbtn red">이어하기</button></div></div></div>
 <div id="tNewWin" hidden><div class="box"><div class="tg"><span>튜토리얼</span><button id="tTut" class="tog on"><i></i><b>켜짐</b></button></div><div id="tLose">현재 진행 상황이 사라집니다</div><div class="tb"><button id="tCancel" class="mbtn">취소</button><button id="tStart" class="mbtn red">시작</button></div></div></div><div id="tCredits" hidden><div class="box"><b>효과음</b><p>Designed by Bluezone Corporation<br><span>www.bluezone-corporation.com</span></p><button id="tClose" class="mbtn">닫기</button></div></div></div>
+<div id="mouseHelp"><img src="assets/ui/mouse_left.png" alt=""><span>이동/선택</span><img src="assets/ui/mouse_right.png" alt="" onerror="this.remove()"><span>취소</span></div>
 <div id="qteDim"></div>
 <div id="hint"></div>
 <div id="spot"></div><div id="floorHint" class="note">바닥의 물건은 줍기로 주울 수 있습니다.</div><div id="hallHint" class="note">입장하기 전에 강화를 써 둘 수 있습니다.</div>
