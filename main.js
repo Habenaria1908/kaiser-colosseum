@@ -3382,7 +3382,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
   function placeHint() { // in the middle, but right of the hp orb at the bottom, and the key outside it still on the screen (stage-screens.md 4.6-1)
     const h = $('hint'); h.style.left = h.style.top = h.style.bottom = h.style.transform = '';
     if (!h.classList.contains('on')) return;
-    if (/\b(g[12](atk|eva|go)|hall|items)\b/.test(h.className)) return void (h.style.bottom = innerHeight - $('dock').getBoundingClientRect().top + uiPx(8) + 'px'); // right over the hotbar, its middle (stage-screens v0.62 4.1-5, 4.1-6)
+    if (/\b(g[12](atk|eva|go)|hall|items|pick)\b/.test(h.className)) { const d = $('dock').getBoundingClientRect(), c = $('pAp').getBoundingClientRect(); return void (h.style.bottom = innerHeight - Math.min(d.top - uiPx(8), c.width ? c.top - uiPx(12) : Infinity) + 'px'); } // over the AP chip too, which sits on the panel's top edge // right over the hotbar, its middle (stage-screens v0.62 4.1-5, 4.1-6)
     if (/\bloot(1|2|W)\b/.test(h.className)) { // under the time ring; over the way out; over the first weapon, or the middle (4절 1-0-a, 1-0-c)
       const w = h.classList.contains('lootW') && lootWeapons()[0], r = h.classList.contains('loot1') ? boxOf($('lRing')) : h.classList.contains('loot2') ? boxOf($('lOut')) : w && (q => ({ left: q.x, right: q.x, top: q.y - uiPx(30), bottom: q.y }))(toScreen(w[1].g.position)), g = uiPx(10);
       h.style.bottom = 'auto'; h.style.left = (r ? (r.left + r.right) / 2 : innerWidth / 2) + 'px';
