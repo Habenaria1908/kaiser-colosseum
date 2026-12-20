@@ -122,7 +122,7 @@
   .chips .focus { background:var(--gold); border-color:var(--ink); }
 
   /* Bottom dock and hotbar (duel-screen.md v0.54 18): three blocks with a gap and no names; the key on the top corner, the resources it spends under the bottom edge. */
-  #dock { position:fixed; left:50%; bottom:8px; transform:translateX(-50%); z-index:2; display:flex; align-items:center; gap:12px; padding:22px 14px 10px; background:rgba(28,16,12,.86); border:3px solid var(--ink); border-radius:14px 12px 14px 11px; } /* one dark board (22-10) */
+  #dock { position:fixed; left:50%; bottom:8px; transform:translateX(-50%); z-index:2; display:flex; align-items:center; gap:12px; padding:22px 14px 24px; background:rgba(28,16,12,.86); border:3px solid var(--ink); border-radius:14px 12px 14px 11px; } /* one dark board (22-10) */
   /* The hp orb (22-11.1~2): bottom-left corner, filled as high as the hp left; the status chips beside it */
   #pPanel { left:12px; bottom:12px; width:auto; padding:0; overflow:visible; background:none !important; border:none !important; box-shadow:none !important; }
   #pPanel .body { padding:0; display:flex; align-items:flex-end; gap:8px; }
@@ -143,7 +143,7 @@
   .hc { position:relative; width:46px; height:50px; padding:0 0 6px; display:grid; place-items:center; }
   .hc img { width:32px; height:32px; display:block; } .hc img:is(.rpic, .rwpn) { object-fit:contain; } .hc img.rwpn { transform:translate(var(--tx, 0), var(--ty, 0)) rotate(45deg) scale(var(--s, 1.2)); } /* gear in an item slot: its own drawing */
   .hc kbd { position:absolute; top:-8px; left:-6px; font:13px/1 "Jua","Malgun Gothic",sans-serif; background:var(--ink); color:var(--hide2); border-radius:4px; padding:2px 4px; }
-  .hc .cost { position:absolute; left:0; right:0; bottom:-8px; display:flex; justify-content:center; white-space:nowrap; }
+  .hc .cost { position:absolute; left:0; right:0; bottom:-8px; display:flex; justify-content:center; white-space:nowrap; } #bar .hc .cost { top:calc(100% + 4px); bottom:auto; } /* hotbar: off the slot frame and the panel's gold line, in the gap between (duel-screen v2.46 18-2.2-1) */
   .hc .cost i { width:9px; height:9px; border-width:1.5px; margin:0; }
   .hc .beads { position:absolute; top:-2px; right:-2px; display:grid; gap:1px; } /* uses left this duel: wood beads (22-31) */
   .hc .beads i { width:9px; height:9px; box-sizing:border-box; border:1.5px solid var(--ink); border-radius:50%; background:#b9783f; } .hc .beads i.off { background:#2b211a; border-color:#6b5a45; }

@@ -3497,6 +3497,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
       showHint(gk + step); dimAround(() => cells().map(e => boxOf(e)));
       return;
     }
+    if (!guide && picks.length && hintDue('unpick') && (st.nth >= 1 || st.turn > 2)) return void holdHint('unpick', () => { showHint('unpick'); const r = $('picked').getBoundingClientRect(), h = $('hint'); h.style.left = (r.left + r.right) / 2 + 'px'; h.style.bottom = innerHeight - r.top + 12 + 'px'; }, () => [boxOf($('picked'))], () => { $('hint').style.left = $('hint').style.bottom = ''; showHint(''); }); // the window just over the picks row
     if (guide || picks.length) return;
     // The second duel (run.md v0.58 9.1-2): turn 1 what the enemy means to do; items, throwing and pickup once the enemy's hatchet lies on the floor at a later pick.
     if (duelNo + (run.section - 1) * D.section.duels.length < 1) return;
