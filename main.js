@@ -3358,6 +3358,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     g2eva: ['회피를 고르세요<small class="sub">회피 영역이 1칸 늘어납니다.</small>'],
     g2go: ['턴을 시작하세요<small class="sub">수비를 제외한 행동은 고른 순서대로 실행됩니다.</small>'],
     intent: ['왼쪽 순서표에서 이번 턴에 적이 할 행동을 확인할 수 있습니다.<small class="sub">근접 공격, 원거리 공격, 수비, 스킬 중 하나입니다.</small>', 'Space'],
+    unpick: ['선택한 행동을 클릭하면 취소할 수 있습니다.<small class="sub">우클릭하면 마지막으로 선택한 행동이 취소됩니다.</small>', 'Space'], // the first pick after the first duel's guide (stage-screens v0.77 4.1-5-3)
     items: ['포션은 아이템 칸에서 선택해 사용합니다.<small class="sub">무기는 던질 수 있습니다. 바닥에 떨어진 물건을 주우려면 ‘줍기’를 고르세요.</small>', 'Space'] };
   // The first QTE's windows by step (stage-screens.md v0.26 4.1-4); step 3 waits for a second press.
   const QTE_STEPS = { 2: '<div class="sent">바늘이 표시된 구간에 들어오면 클릭하세요<small>합 없이 공격을 받아도 수비할 수 있습니다.</small></div>',
