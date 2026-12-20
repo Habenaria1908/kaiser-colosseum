@@ -473,11 +473,13 @@
   #hudRow > #go kbd { display:none; } /* Enter still works; the button shows no words (22-9.4 changed by the 2026-12-13 decision) */
   #hudRow > #go:hover:not(:disabled) { border-image:none; font-size:15px; background:url(assets/ui/duel_turn_disc_hover.png) center / contain no-repeat; } /* '턴 시작' in one small line in place of the hourglass */
   /* Title (stage-screens.md 3): up from the first paint; a bar fills while the game is received, then the button takes its place */
-  #title { position:fixed; inset:0; z-index:40; display:none; background:#140e0b; color:#f3e6c8; } #title.on { display:grid; place-content:center; justify-items:center; gap:16px; }
-  #title .gname { font-size:56px; letter-spacing:2px; white-space:nowrap; } #title .tbody { min-height:48px; display:grid; align-content:center; justify-items:center; gap:16px; } #title [hidden] { display:none; }
+  #title { position:fixed; inset:0; z-index:40; display:none; background:#000; color:#f3e6c8; } #title.on { display:grid; place-content:center; justify-items:center; gap:16px; }
+  /* On black: the user's picture from 2% to 75% down, kept in ratio and centred; the name under it, over the button row (stage-screens v0.75 3-1) */
+  #tArt { position:absolute; left:0; right:0; top:2vh; bottom:25vh; background:url(assets/ui/title_art.png) center / contain no-repeat; pointer-events:none; }
+  #title .gname { position:absolute; left:50%; top:76vh; height:11vh; display:flex; align-items:center; transform:translateX(-50%); font-size:min(56px, 3.2vw); letter-spacing:2px; white-space:nowrap; } #title .tbody { min-height:48px; display:grid; align-content:center; justify-items:center; gap:16px; } #title [hidden] { display:none; }
   #tLoad { width:320px; height:10px; border:2px solid #c9a14a; border-radius:8px; background:#2e2622; overflow:hidden; } #tLoad i { display:block; height:100%; width:0; background:#e9c46a; }
   /* The three buttons in one row along the bottom (stage-screens v0.70 3; at 1920x1080 about 5~18%, 25~38%, 81~94% across, 3~12% up: an assumption) */
-  #tRow { position:absolute; left:0; right:0; bottom:3vh; height:9vh; } #tRow > * { position:absolute; top:0; } #tNew { left:5vw; width:13vw; } #tGoBox { left:25vw; width:13vw; } #tGo { width:100%; } #tCred { left:81vw; width:13vw; }
+  #tRow { position:absolute; left:0; right:0; bottom:4vh; height:8vh; } #tRow > * { position:absolute; top:0; height:100%; } #tNew { left:14vw; width:12vw; } #tGoBox { left:29vw; width:13vw; } #tGo { width:100%; height:100%; } #tCred { left:72vw; width:14vw; } /* v0.76 3-1: the outer two end where the picture does (14%, 86% at 16:9) */
   #tRow .mbtn { min-width:0; } #tGo.off { opacity:.4; cursor:default; }
   #tContText { font-size:20px; }
   :is(#tNewWin, #tContWin) { position:fixed; inset:0; display:grid; place-content:center; background:rgba(0,0,0,.55); } :is(#tNewWin, #tContWin) .box { min-width:360px; padding:22px 28px; display:grid; gap:14px; justify-items:center; border:3px solid transparent; border-image:url(assets/ui/duel_panel.png) 32 fill / 16px stretch; }
@@ -681,7 +683,7 @@
 </style>
 </head>
 <body class="public">
-<div id="title" class="on"><div class="gname">KAISER COLOSSEUM</div><div class="tbody">
+<div id="title" class="on"><div id="tArt"></div><div class="gname">KAISER COLOSSEUM</div><div class="tbody">
   <div id="tLoad"><i></i></div><div id="tFail" hidden>받지 못했습니다</div><button id="tRetry" class="mbtn red" hidden>다시 시도</button>
 </div><div id="tRow" hidden><button id="tNew" class="mbtn red">새 게임</button><div id="tGoBox"><button id="tGo" class="mbtn">이어하기</button></div><button id="tCred" class="mbtn">크레딧</button></div>
 <div id="tContWin" hidden><div class="box"><div id="tContText"></div><div class="tb"><button id="tCCancel" class="mbtn">취소</button><button id="tCGo" class="mbtn red">이어하기</button></div></div></div>
