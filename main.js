@@ -959,12 +959,14 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     onLine = both ? Math.min(1, onLine + dt / LINE.sec) : 0;
     const big = Math.max(s.p.w, s.e.w), dir = { p: s.p.side || -s.e.side || dieSide.p }; dir.e = both ? -dir.p : s.e.side || dieSide.e;
     for (const k of ['p', 'e']) { s[k].size = LINE.icon * (both ? big : s[k].w); s[k].y -= s[k].size / 2; }
-    const top = Math.min(s.p.y, s.e.y), dw = Math.max(el.p[1].offsetWidth, el.e[1].offsetWidth) * LINE.win, near = s.p.size + uiPx(LINE.gap) * 3 + 2 * dw - (s.p.x - s.e.x) * dir.p; // near: how much too close the icons would be, both dice between them
+    const gap = uiPx(LINE.gap + 10);
+    const top = Math.min(s.p.y, s.e.y), dw = Math.max(el.p[1].offsetWidth, el.e[1].offsetWidth) * LINE.win;
+    const near = s.p.size + gap * 3 + 2 * dw - (s.p.x - s.e.x) * dir.p;
     for (const k of ['p', 'e']) {
       const [icon, die] = el[k], q = s[k];
       if (both) { q.y += (top - q.y) * onLine; q.x += (dir[k] * Math.max(0, near) * onLine) / 2; }
       icon.style.left = q.x + 'px'; icon.style.top = q.y + 'px'; icon.style.width = q.size + 'px';
-      if (die.classList.contains('on')) { die.style.left = q.x - dir[k] * (q.size / 2 + uiPx(LINE.gap) + (die.offsetWidth * LINE.win) / 2) + 'px'; die.style.top = q.y + 'px'; } // room for the die grown by its win
+      if (die.classList.contains('on')) { die.style.left = q.x - dir[k] * (q.size / 2 + gap + (die.offsetWidth * LINE.win) / 2) + 'px'; die.style.top = q.y + 'px'; }
     }
   }
 
@@ -3297,6 +3299,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
   // A stopped die shows the total only, coloured by how the modifier moved it from the rolled face (UX 10-5.5, 10-5.5-1).
   // roll: the face rolled (omit when there was none, e.g. a reused clash total); nat: the face, for the natural 20 / 1 glow.
   function setDie(el, { roll = null, total = null, nat = 0, win = false, lose = false, dice = null, adv = false }) {
+    el.querySelector('.dieBonus')?.remove();
     const face = el.querySelector('.face');
     el.querySelector('.pair').innerHTML = dice ? `<s>${dice[0] === roll ? dice[1] : dice[0]}</s> ${roll}` : '';
     el.querySelector('.near').classList.toggle('on', !!dice && !adv); // the distance icon beside it (22-15.7)
@@ -3549,26 +3552,29 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     await showClash(ev); // the walker and the shot hold still while the dice roll (v0.43)
     clashSeen = ev.rolls.length;
     clashSound(ev.rolls[clashSeen - 1], ev.winner);
+    if (!ev.winner) await holdTie(); // A melee tie ends this batch before the push.
   }
   // Who won, as the player hears it: high for a win, low for a loss; a natural 20 or 1 pushes it further (15-3).
   // It sounds clashSoundSec after the dice take their win and lose look (duel-screen v2.01 15-3.1, user request 2026-12-18); the winner does not wait for it.
   const clashSound = (r, winner) => { const nat = [1, 20].includes(r.p) || [1, 20].includes(r.e), name = !winner ? 'clashTie' : winner === 'p' ? (nat ? 'natGood' : 'clashWin') : nat ? 'natBad' : 'clashLose'; setTimeout(() => sfx(name), D.fx.clashSoundSec * 1000); };
   // The face rolled first, a natural 20 or 1 judged on it; with none, it then turns to the total with its colour
   // (duel-screen v2.26 10-5.5-4). shortcut: RAW_FACE_SEC is a code value, move it to the sheet's 연출 if it needs tuning.
-  const RAW_FACE_SEC = 0.35;
-  // The bonus added, gold beside its die, rising and gone in 0.6 s as the face turns to the total (duel-screen v2.32 22-40.4; time assumed).
+  const RAW_FACE_SEC = 0.45;
+  // Keep the modifier attached while the camera follows the hit.
   function bonusUp(die, n) {
     if (!n) return;
-    const r = die.getBoundingClientRect(), f = document.createElement('span'); f.className = 'dieBonus'; f.textContent = (n > 0 ? '+' : '') + n;
-    f.style.fontSize = uiPx(18) + 'px'; f.style.left = r.right + uiPx(4) + 'px'; f.style.top = r.top + 'px'; document.body.appendChild(f); setTimeout(() => f.remove(), 600);
+    const f = document.createElement('span'); f.className = 'dieBonus'; f.textContent = (n > 0 ? '+' : '') + n;
+    die.appendChild(f); setTimeout(() => f.remove(), 950);
   }
+  const holdTie = () => sleep(Math.max(600, D.fx.tieRestSec * 1000));
   const dieResult = async (r, winner) => {
     const side = (w, roll, total, dice, adv, won, lost) => ({ roll, total, nat: roll, dice, adv, win: won, lose: lost }), nat = x => x === 20 || x === 1;
     // A natural on either die ends it there: both faces stay as rolled, no totals, no wait (duel-screen v2.28 10-5.5-4).
     const ends = nat(r.p) || nat(r.e);
-    if (!ends) { setDie($('dieP'), side('p', r.p, r.p, r.pDice, r.pAdv)); setDie($('dieE'), side('e', r.e, r.e, r.eDice, r.eAdv)); await sleep(RAW_FACE_SEC * 1000); bonusUp($('dieP'), r.pTotal - r.p); bonusUp($('dieE'), r.eTotal - r.e); }
+    if (!ends) { setDie($('dieP'), side('p', r.p, r.p, r.pDice, r.pAdv)); setDie($('dieE'), side('e', r.e, r.e, r.eDice, r.eAdv)); await sleep(RAW_FACE_SEC * 1000); }
     setDie($('dieP'), side('p', r.p, ends ? r.p : r.pTotal, r.pDice, r.pAdv, winner === 'p', winner === 'e'));
     setDie($('dieE'), side('e', r.e, ends ? r.e : r.eTotal, r.eDice, r.eAdv, winner === 'e', winner === 'p'));
+    if (!ends) { bonusUp($('dieP'), r.pTotal - r.p); bonusUp($('dieE'), r.eTotal - r.e); }
   };
   async function showClash(ev) {
     if (clashSeen < ev.rolls.length) openDice(); // asked again after a lost reroll: the dice keep their faces (17-3.6)
@@ -3583,7 +3589,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
       await dieResult(r, lastRoll ? ev.winner : null);
       if ((r.p === 20) !== (r.e === 20)) await exHint('nat20'); // once the dice show it, both 20 (a tie) not (1-3-1)
       if ((r.p === 1) !== (r.e === 1)) await exHint('nat1');
-      if (!lastRoll) { clashSound(r, null); await sleep(D.fx.tieRestSec * 1000); } // a tie has its own longer sound (리소스 0a9a63c)
+      if (!lastRoll) { clashSound(r, null); await holdTie(); }
     }
     // No wait on the result (UX 5~8): the winner acts at once and the dice stay up until the next pair.
   }
@@ -3602,7 +3608,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
 
   // ---------- QTE skill check (small, beside the player) ----------
   let qteHide = 0, qtePre = null; // qtePre: a window opened ahead of the hit, waiting for its needle
-  let qteDmg = '', qteCol = null; // the damage in the ring's middle; the result's colour for the ring (22-9.3)
+  let qteCol = null;
   // focus: the first QTE's steps 4-6 (stage-screens.md 4.1-4), 'g' guard, 'y' evade, 'l' the bare ring bright and the rest faded; the evade zone drawn even on a turn without it.
   function drawQte(zone, angle, q, focus) { // q: R.qteSpec, this hit's zone
     const cv = $('qteCanvas'), g = cv.getContext('2d');
@@ -3616,20 +3622,20 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     fade('l'); arc(focus === 'l' ? 14 : 10, qteCol || '#d9bf8a', 0, 360);
     if (focus === 'l') { g.globalAlpha = 1; arc(24, '#140c08', zone - 2, zone + q.guardDeg + 2); arc(20, '#d9bf8a', zone + q.guardDeg + 4, zone + 356); } // the guard zones cut out of the ring
     else {
-      const band = focus ? (focus === 'g' ? 22 : 16) : q.def.includes('defend') ? 20 : 10; // a turn with the player's defend: the guard band is twice as thick (17-4.3)
+      const band = focus ? (focus === 'g' ? 22 : 16) : q.def.includes('defend') ? 20 : 14;
       fade('g'); if (band > 10) arc(band + 6, '#3a2114', zone - 1.5, zone + q.guardDeg + 1.5);
-      arc(band, '#58a844', zone, zone + q.guardDeg);
+      arc(band, '#78dc68', zone, zone + q.guardDeg);
       // The evade zone is a thicker, ink-outlined block, so it reads apart from the guard band without colour (UX 6).
       if (evDeg) { const w = focus === 'y' ? 26 : 20; fade('y'); arc(w + 6, '#3a2114', ev0 - 1.5, ev1 + 1.5); arc(w, '#f4c22e', ev0, ev1); }
     }
     g.globalAlpha = 1;
     if (angle != null) {
-    g.strokeStyle = '#d4452f'; g.lineWidth = 4; g.lineCap = 'round';
-    g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(toRad(angle)) * (rad + 8), cy + Math.sin(toRad(angle)) * (rad + 8)); g.stroke(); }
-    g.font = '24px Jua, "Malgun Gothic", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
-    g.lineWidth = 5; g.strokeStyle = '#3a2114'; g.strokeText(qteDmg, cx, cy); g.fillStyle = '#fff'; g.fillText(qteDmg, cx, cy);
+      const dx = Math.cos(toRad(angle)), dy = Math.sin(toRad(angle));
+      g.lineCap = 'round'; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + dx * (rad + 8), cy + dy * (rad + 8));
+      g.strokeStyle = '#2c120e'; g.lineWidth = 8; g.stroke();
+      g.strokeStyle = '#ff5945'; g.lineWidth = 5; g.stroke();
+    }
   }
-  const qteTitle = dmg => { qteDmg = String(dmg); qteCol = null; }; // drawn in the ring's middle (22-9.3)
   // Right beside the one hit (the player), its right side first, centred on the body: the nearest place that covers neither fighter
   // (22-25.7, replacing 12-2). If the right covers the enemy or runs off the window, the left; if neither fits, under or over the player.
   function placeQte() {
@@ -3667,23 +3673,22 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     const t0 = performance.now(), step = () => { const k = (performance.now() - t0) / (WARN_SEC * 1000); footMark.material.opacity = k < 1 ? 0.5 + 0.5 * Math.sin(k * Math.PI * 3) : 0; footMark.scale.setScalar(1 + 0.25 * k); if (k < 1) requestAnimationFrame(step); else footMark.visible = false; };
     step(); return sleep(WARN_SEC * 1000);
   }
-  function openQte(dmg, spec) {
+  function openQte(spec) {
     qteLive = true;
     qtePre = { zone: R.qteZoneStart(rng, spec), at: performance.now() };
     cam.hold = true; // the view stays still while the QTE runs (UX 8-2)
-    qteTitle(dmg);
+    qteCol = null;
     clearTimeout(qteHide); $('qte').classList.add('on'); keyGuide(); lookOff();
     placeQte();
     drawQte(qtePre.zone, 0, spec);
     return qtePre;
   }
-  function runQte(dmg, spec) {
+  function runQte(spec) {
     return new Promise(resolve => {
       if (!qtePre) footWarn(); // no warning event before it: the flash comes with the ring
-      const { zone, at } = qtePre || openQte(dmg, spec);
+      const { zone, at } = qtePre || openQte(spec);
       qtePre = null;
       let angle = 0, start = 0, done = false, raf = 0;
-      qteTitle(dmg);
       const draw = () => drawQte(zone, angle, spec);
       const tut = hintDue('qte') || (st.nth === 0 && spec.evadeDeg > 0 && hintDue('qteEva')), stopAt = zone + spec.guardDeg / 2; // the first QTE: its needle stops mid-zone and it teaches (stage-screens.md 4.1-4)
       function finish(res, quiet) {
@@ -3784,7 +3789,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
   const ctx = {
     roll: sides => 1 + Math.floor(rng() * sides),
     rand: rng,
-    qte: (dmg, spec) => runQte(dmg, spec),
+    qte: (_dmg, spec) => runQte(spec),
     async reroll(roll, { pa, ea, rolls }) {
       await clashIn({ pa, ea, rolls, vsRanged: A[pa].type !== A[ea].type, winner: 'e' });
       return askReroll();
@@ -3881,7 +3886,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
           await spinDie($('dieP'), ev.roll.p);
           await dieResult(ev.roll, ev.winner);
           clashSeen++;
-          clashSound(ev.roll, ev.winner); if (!ev.winner) await sleep(D.fx.tieRestSec * 1000);
+          clashSound(ev.roll, ev.winner); if (!ev.winner) await holdTie();
           break;
         case 'clash':
           if (clashSeen < ev.rolls.length) await clashIn(ev);
@@ -3912,7 +3917,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
             if (F >= ready) { axe = throwShot('e', null, true, D.fx.axeReadySec); await sleep(D.fx.axeReadySec * 1000 + F - ready); }
             else { let opened; const slowed = new Promise(r => (opened = r)); axe = throwShot('e', { dist: D.fx.shotSlowRate * D.rules.shotSpeed * D.fx.shotSlowSec, rate: D.fx.shotSlowRate, start: opened }, true, D.fx.axeReadySec); await slowed; }
           }
-          openQte(ev.act ? ev.lostClash ?? ev.raw : ev.roll, ev.spec); // warning: needle still until the hit (UX 1)
+          openQte(ev.spec); // warning: needle still until the hit (UX 1)
           if (axe) { heldShot = await axe; arrowShown = true; }
           spr.e.flash = 1;
           if (!axe) await sleep(D.qte.warnHitSec * 1000);
@@ -3972,7 +3977,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
           if (shoved) sfx('shove', ev.who === 'e'); else if (ev.final > 0) sfx(ev.crit ? 'hitBig' : 'hit', ev.who === 'e');
           // Blocked without a shield: a soft hit, not the shield's sound (duel-screen.md v1.97 15-3.5). A blow that got through already made its hit.
           if (ev.defend) { if (spr[tgt].off) sfx('block', ev.final > 0 || shoved); else if (!(ev.final > 0) && !shoved) sfx('hit', D.music.softBlockVol); } else if (ev.evade && ev.evade.dodged) sfx('dodge');
-          floater(tgt, `-${ev.final}${extra}`, ev.final ? '#e8604a' : '#7fd36b', (ev.crit || ev.vsDefense) && ev.final > 0, fin); // doubled damage: a bigger number (UX 10-5.4, 19-4.6)
+          floater(tgt, `-${ev.final}${extra}`, ev.final ? '#ff7966' : '#7fd36b', (ev.crit || ev.vsDefense) && ev.final > 0, fin, { cls: 'damage' });
           dmgAt[tgt] = performance.now();
           if (ev.save) rollTag(tgt, ev.save.ok, `${STAT[ev.save.stat]} 내성`, ev.save.ok ? '성공' : '실패', `${iconDir()}stat_${ev.save.stat}.png`,
             A[ev.act].bleed ? '출혈' : A[ev.act].daze ? '다음 턴 불리' : ev.push && isShoved(ev) ? `밀침 ${m(ev.push)}` : '');

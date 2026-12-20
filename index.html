@@ -273,10 +273,13 @@
   .die .face::after { inset:3px; background:var(--hide2); }
   .die.win { transform:translate(-50%,-100%) scale(1.4); } /* the winner: gold, about 56px; the loser 40px, grey at 75% (22-25.6) */
   .die.win .face::after { background:var(--gold); }
-  .die.lose { opacity:.75; filter:grayscale(1); }
+  .die.lose .face::after { background:#ded6ca; }
+  .die.lose .face { color:#43342d; }
   /* Natural 20 / 1 without words (UX 10-5.2, 10-5.5-2): a glow around the die's edge, bright gold for 20, dark red for 1 - never the number's colour */
   .die.nat20 .face { filter:drop-shadow(0 0 2px #fff) drop-shadow(0 0 6px var(--gold)) drop-shadow(0 0 6px var(--gold)); }
-  .die.nat1 .face { filter:drop-shadow(0 0 2px #000) drop-shadow(0 0 6px #4a1010) drop-shadow(0 0 6px #4a1010); }
+  .die.nat1 .face { filter:drop-shadow(0 0 3px #200804) drop-shadow(0 0 8px #e1341d); }
+  .die.nat1 .face::after { background:#591b1b; }
+  .die.nat1 .face { color:#fff2da; }
   /* The stopped die shows the total only (UX 10-5.5): green when the modifier raised the roll, red when it lowered it, ink when equal */
   .die .face.up { color:#1b7a2c; } .die .face.down { color:#c4281a; }
   /* Reroll or not (UX 17-3): two buttons at the bottom centre, where the hidden hotbar stands, in its ratio; their words show over them while Tab is held (22-29) */
@@ -505,7 +508,11 @@
   #menu .mlist { display:grid; gap:10px; min-width:210px; } #menu p { margin:0 0 18px; } #menu p + .mlist { display:flex; justify-content:center; }
   /* First-duel hints (stage-screens.md 4): one line on a small dark board */
   #hint { position:fixed; z-index:4; left:50%; bottom:6px; transform:translateX(-50%); display:none; padding:12px; font-size:14px; line-height:1.4; text-align:left; box-shadow:0 4px 12px rgba(0,0,0,.45); white-space:nowrap; color:#f3e6c8; background:#2e2622; border:2px solid #c9a14a; border-radius:8px; pointer-events:none; }
-  .dieBonus { position:fixed; z-index:5; color:#f4c22e; font-weight:bold; text-shadow:0 1px 2px #000; pointer-events:none; animation:dieBonus .6s ease-out forwards; } @keyframes dieBonus { from { opacity:1; transform:translateY(0); } to { opacity:0; transform:translateY(-20px); } }
+  .dieBonus { position:absolute; bottom:calc(100% + 13px); left:50%; transform:translateX(-50%); padding:1px 7px; border-radius:6px; background:#271713; color:#ffdf85; font-size:18px; line-height:1.25; }
+  .die:has(.dieBonus) .pair:not(:empty) { bottom:calc(100% + 40px); }
+  .die.win .pair { bottom:calc(100% + 10px); }
+  .floater.damage { -webkit-text-stroke:4px #301510; paint-order:stroke fill; text-shadow:0 2px 2px #1d0d09; }
+  .port i.hit::after { height:4px; box-shadow:0 1px 3px #250e08; animation-duration:.65s; }
   .ri small.why { color:#f0705a; font-size:12px; margin-left:6px; } /* why a menu line can't be picked (22-40.7) */
   .note { position:fixed; z-index:4; transform:translate(-50%, -100%); display:none; padding:12px; font-size:14px; line-height:1.4; box-shadow:0 4px 12px rgba(0,0,0,.45); white-space:nowrap; color:#f3e6c8; background:#2e2622; border:2px solid #c9a14a; border-radius:8px; pointer-events:none; } .note.on { display:block; } body.inRoom .note { display:none; } /* first pickup, first corridor (stage-screens v0.59 4.1) */
   #hint.on { display:block; } body.inRoom #hint { display:none; } #hint .coin { vertical-align:-3px; }
@@ -656,11 +663,13 @@
   #reroll .keychip:hover:not(:disabled) { color:var(--lit); background:transparent; }
   #endSkip .coin { width:29px; height:29px; margin-right:2px; vertical-align:-3px; } #endSkip, #endSkip:hover:not(:disabled) { margin-top:50px; padding:10px 26px; font-size:36px; color:#dcc9a0; background:#241b16; border:1px solid #6d5630; border-radius:6px; box-shadow:none; } #endSkip.cursor:not(:disabled) { color:var(--lit); border-color:#ffd76a; }
   /* Reroll or not (3.3, duel-screen 22-35): on a board like the hotbar's, the resources on its upper edge (the gem to spend dashed), the cost on the button's lower edge */
-  #reroll { bottom:12px; padding:24px 16px 10px; border:3px solid transparent; border-image:url(assets/ui/duel_panel_plain.png) 32 fill / 16px stretch; background:rgba(34,24,19,.92) padding-box; }
+  #reroll { bottom:8%; padding:20px 14px 12px; gap:10px; border:3px solid transparent; border-image:url(assets/ui/duel_panel_plain.png) 32 fill / 16px stretch; background:rgba(34,24,19,.92) padding-box; }
+  #reroll svg { width:28px; height:28px; fill:currentColor; }
   #reroll kbd { background:rgba(0,0,0,.45); color:var(--cream); font-size:16px; }
   #reroll #reYes, #reroll #reYes:hover { position:relative; color:#fff3dc; border-image:url(assets/ui/duel_button.png) 20 fill / 10px stretch; } #reroll #reYes:hover { border-image-source:url(assets/ui/duel_button_hover.png); }
-  #reroll #reAp { position:absolute; left:0; right:0; bottom:-8px; justify-content:center; gap:0; } #reroll #reAp .gem { width:9px; height:9px; border-width:1.5px; margin:0; }
-  body:has(#reroll.on) #hudRow { z-index:4; } body:has(#reroll.on) #pAp { visibility:visible; }
+  #reroll #reAp .gem { width:15px; height:15px; margin:0; }
+  body:has(#reroll.on) #hudRow { z-index:4; }
+  body:has(#reroll.on) #pAp { visibility:visible; position:fixed; top:auto; left:50%; bottom:calc(8% + 86px); transform:translate(-50%,50%); }
   .gem.plan, .coin.plan { background:rgba(243,230,200,.25); border-color:var(--lit); } .coin.off, .gem.off { background:rgba(0,0,0,.45); border-color:#6b5a45; } /* to be spent: an empty gold dashed one; spent: a dark hole */
   /* The cursor and what is going on now (4.1) */
   :is(body.kbcur .cursor, .cursor:hover), :focus-visible { outline-color:var(--lit); }
@@ -680,10 +689,18 @@
   #logBody .t { font:14px/1.6 "Jua","Malgun Gothic",sans-serif; background:transparent; color:var(--lit); border-radius:0; padding:0; }
   #settings .tag { color:var(--mute); } #settings hr { border-top-color:var(--line); }
   /* A clash's icons and dice by their middles, on one line (duel-screen 22-33; the places are main.js's) */
-  #iconP, #iconE { border:3px solid #1d3a66; border-radius:6px; } #iconE { border-color:#5a1810; } /* whose icon: its portrait's own ground colour, mine blue, the foe's red (22-33.10, 3px a test value) */
+  #iconP, #dieP, #portP { --sideColor:#68baff; }
+  #iconE, #dieE, #portE { --sideColor:#ff7256; }
+  #iconP, #iconE { border:3px solid var(--sideColor); border-radius:6px; box-shadow:0 0 0 2px #241510; }
+  body:has(.die.on) #ports .port i { outline:2px solid var(--sideColor); outline-offset:-2px; }
+  body:has(#qte.on) :is(.die, .acticon) { opacity:.28; }
   .acticon { transform:translate(-50%,-50%); } body:has(.die.on) .acticon { z-index:3; } /* in a clash over the enemy's board, as the dice are (22-33.8) */
-  .die { transform:translate(-50%,-50%); transform-origin:50% 50%; } .die.win { transform:translate(-50%,-50%) scale(1.3); }
-  .die .face { width:54px; height:60px; font-size:28px; }
+  .die, .die.win { transform:translate(-50%,-50%); transform-origin:50% 50%; }
+  .die .face { transition:transform .15s; }
+  .die.win .face { transform:scale(1.3); }
+  .die .face { width:54px; height:60px; font-size:28px; filter:drop-shadow(0 1px 1px #23120c); }
+  .die .face::before { background:var(--sideColor); }
+  .die .face::after { inset:4px; }
 </style>
 </head>
 <body class="public">
@@ -775,8 +792,8 @@
 <div id="dieE" class="die"><i class="near"><svg viewBox="0 0 24 24"><circle cx="8" cy="6" r="3"/><path d="M4 22v-8a4 4 0 0 1 8 0v8z"/><circle cx="16" cy="6" r="3"/><path d="M12 22v-8a4 4 0 0 1 8 0v8z"/></svg></i><div class="pair"></div><div class="face">?</div></div>
 
 <div id="reroll">
-  <button id="reYes" class="keychip" data-hint="다시 굴리기"><kbd>R</kbd><span id="reAp"></span></button>
-  <button id="reNo" class="keychip" data-hint="넘어가기"><kbd>Space</kbd></button>
+  <button id="reYes" class="keychip" data-hint="다시 굴리기" title="다시 굴리기"><kbd>R</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3v8h-8l3.2-3.2A6 6 0 1 0 17.6 14h3.2a9 9 0 1 1-2.5-8.3Z"/></svg><span id="reAp"></span></button>
+  <button id="reNo" class="keychip" data-hint="넘어가기" title="넘어가기"><kbd>Space</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4l12 8-12 8zM17 4h4v16h-4z"/></svg></button>
 </div>
 <div id="qte" class="pop">
   <canvas id="qteCanvas" width="120" height="120"></canvas><b id="qteRes"></b>
