@@ -1,0 +1,17 @@
+All sounds here are made by make_sfx.py from CC0 (public domain) packs:
+- Kenney: Impact Sounds (kenney.nl/assets/impact-sounds), RPG Audio (kenney.nl/assets/rpg-audio)
+- OpenGameArt: RPG Sound Pack by artisticdude (opengameart.org/content/rpg-sound-pack)
+- OpenGameArt: Swishes Sound Pack (opengameart.org/content/swishes-sound-pack)
+- OpenGameArt: 20 Sword Sound Effects by StarNinjas (opengameart.org/content/20-sword-sound-effects-attacks-and-clashes)
+- OpenGameArt: Fantasy Weapons and Apparel SFX Library (opengameart.org/content/fantasy-weapons-and-apparel-sfx-library)
+- OpenGameArt (duel hits, 2026-12-12): 37 hits/punches (Independent.nu), 40 wet towel club/pound/hit sounds, 10 Impact/Shield Blocks (StarNinjas),
+  Punch and Impact (qubodup), Metal Impact Sounds; all CC0
+- GitHub: SFX Kit by Wyzowl (github.com/wyzowl/sfx-kit), sounds synthesised by code, CC0: go, ok (click-tap-medium), cancel (click-tap-soft), deny (click-tap-firm), tick (click-hover-medium) (2026-12-18)
+
+Picked and edited 2026-12-18 (user choice; cut, trimmed, faded and levelled, some pitched or with reverb):
+- Bluezone Corporation free sound packs (bluezone-corporation.com/free-sound-effects). Commercial use allowed,
+  CREDIT REQUIRED: "Sound effects designed by Bluezone Corporation" (in the game's credits). No redistribution of the raw files.
+  Used in: wall (pickaxe impact), deflect (metal bar impact), lose (cinematic impact), clash (anvil impact), block (iron plate impact), gateOpen (steampunk metal mechanism), gateShut (factory door impact), move (small switch click).
+- Sonniss GDC 2026 Game Audio Bundle (gdc.sonniss.com). Royalty-free, commercial use allowed, no credit required,
+  no redistribution of the raw files, not for AI/ML training.
+  Used in: hit, hitBig, shoot, dodge, shove, attackSword, attackAxe, throw, coin, buff, natGood, natBad, potion, crowdCheer, crowdHall, crowdArena.

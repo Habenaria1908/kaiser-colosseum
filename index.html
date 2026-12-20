@@ -1,0 +1,803 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KaiserColosseum 결투 프로토타입</title>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
+<link rel="icon" href="data:,"><!-- none drawn: keeps the browser from asking for /favicon.ico -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet">
+<style>
+  /* HUD look: hand-cut arena placards. Sand boards, thick umber ink outline, hard (unblurred) ink shadow, flat colours,
+     to sit with the sprite art. Team colours come from the sprites (blue headband, orange tunic). */
+  :root { --bg:#1b1712; --ink:#3a2114; --hide:#f1deb0; --hide2:#fbf0cf; --shade:#d9bf8a; --dim:#7a5a3c;
+          --p:#3d7fd9; --e:#e9782b; --gold:#f4c22e; --gem:#3bb3a6; --good:#58a844; --perfect:#f4c22e; --bad:#d4452f;
+          --drop:0 4px 0 rgba(30,16,8,.6);
+          --outline:-2px 0 var(--ink),2px 0 var(--ink),0 -2px var(--ink),0 2px var(--ink),-1.5px -1.5px var(--ink),1.5px 1.5px var(--ink),-1.5px 1.5px var(--ink),1.5px -1.5px var(--ink),0 3.5px 0 var(--ink); }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--ink);
+              font:14px/1.35 "Jua","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif; overflow:hidden; }
+  b { font-weight:normal; }
+  #scene { position:fixed; inset:0; }
+  .panel, .pop, #end .box { background:var(--hide); border:3px solid var(--ink); border-radius:14px 10px 13px 9px; box-shadow:var(--drop); }
+  .panel { position:fixed; padding:6px 10px; }
+  :focus-visible { outline:3px solid var(--gold); outline-offset:2px; }
+
+  /* Cost coin and AP gem tokens (filled / spent) */
+  .coin, .gem { display:inline-block; width:13px; height:13px; border:2px solid var(--ink); background:var(--gold); vertical-align:-1px; margin:0 1px; }
+  .coin { border-radius:50%; }
+  .gem { background:var(--gem); border-radius:2px; transform:rotate(45deg) scale(.8); }
+  /* Bonus token (duel-screen.md v0.28 13-2): what a potion or a coating spends, one a turn. Provisional shape: a triangle. */
+  .orow.used .cell { opacity:.45; } /* the preparation row once its item has worked (13-3.8) */
+  .chips .coat { display:inline-flex; align-items:center; gap:2px; } .chips .coat img { width:14px; height:14px; }
+  .coin.off, .gem.off { background:var(--shade); border-color:rgba(58,33,20,.45); }
+  /* AP feedback (UX 9-4): a gem a picked skill will spend, and the gem gained this turn */
+  .gem.plan, .coin.plan { background:var(--hide2); border-style:dashed; }
+  .gem.fill { background:var(--hide2); box-shadow:inset 0 0 0 2px var(--gold); } /* to be filled by an AP 포션 in the line (duel-screen 19-5.3-2) */
+  .gem.new { animation:gemnew .5s ease-out 3; box-shadow:0 0 0 3px var(--gold); }
+  @keyframes gemnew { from { transform:scale(1.5); } to { transform:none; } } /* the picture is a diamond already: no turn */
+  /* The pictures (resources, user-approved): money is the arena coin, an action's cost the green ring, AP the blue diamond.
+     Spent, planned, short and to-be-filled keep their drawn marks. */
+  .coin:not(.off):not(.plan):not(.lack) { border:none; border-radius:0; background:transparent url(assets/ui/duel_coin.png) center/contain no-repeat; }
+  .coin.cost:not(.off):not(.plan):not(.lack) { background-image:url(assets/ui/duel_action_cost.png); }
+  .gem:not(.off):not(.plan):not(.lack):not(.fill) { border:none; border-radius:0; transform:none; background:transparent url(assets/ui/duel_ap_cost.png) center/contain no-repeat; }
+
+  /* Layout (UX 11): no fixed panel at the top or bottom centre. Left edge: log board, clash order column, key guide.
+     Right edge: enemy board (top), player status (bottom). The action cards open beside the player. */
+  #order { left:8px; /* at the screen's own left edge, whatever its shape (16.4-3) */ top:50%; transform:translateY(-50%); padding:5px 7px 6px; }
+  #turnInfo { font-size:15px; margin-bottom:5px; }
+  #turnInfo b { background:var(--ink); color:var(--hide2); border-radius:9px 7px 9px 6px; padding:0 10px; }
+  .orow { display:grid; grid-template-columns:18px 36px 36px; gap:4px; align-items:center; padding:2px 3px; border-radius:8px; }
+  .orow + .orow { margin-top:2px; }
+  .orow.free { grid-template-columns:18px 36px 36px; justify-items:center; } .orow.free .cell { width:26px; height:26px; border-radius:7px; } .orow.free .cell img { width:20px; height:20px; } /* a pickup, buff, potion or coating: small, no number (22-15.2) */
+  .cell.red { border-color:#c8262a; box-shadow:0 0 0 2px #c8262a; } /* an enemy attack that may land with no clash during my action (22-15.3) */
+  .cell.crack { position:relative; } .cell.crack::after { content:''; position:absolute; inset:2px; pointer-events:none; background:linear-gradient(60deg, transparent 44%, var(--ink) 45%, var(--ink) 50%, transparent 51%), linear-gradient(-35deg, transparent 47%, var(--ink) 48%, var(--ink) 52%, transparent 53%); } /* a shot lost to a melee (22-15.6) */
+  .orow em { font-style:normal; text-align:center; color:var(--dim); }
+  .orow.cur { background:var(--gold); box-shadow:0 0 0 2px var(--ink); } /* the clash being played now */
+  .orow.cur em { color:var(--ink); }
+  /* Enemy defenses take no row: they sit under the rows on the enemy side and fade once used (UX 11-3.10, 11-3.11) */
+  #orderDef:not(:empty) { margin-top:5px; padding-top:5px; border-top:2px dashed rgba(58,33,20,.35); }
+  .cell.used { opacity:.3; }
+  .cell { width:36px; height:36px; padding:0; display:grid; place-items:center; border:2px solid var(--ink); border-radius:9px; background:var(--hide2); box-shadow:none; font-size:18px; }
+  .cell img { width:28px; height:28px; display:block; }
+  .cell.me { background:#a9c9f2; }
+  .cell.none { border-style:dashed; border-color:rgba(58,33,20,.35); background:transparent; }
+  .cell.attack { background:#f0a08e; } .cell.defense { background:#a9c9f2; } .cell.skill { background:#f7dc7a; }
+  button.cell:hover:not(:disabled) { background:var(--hide2); }
+
+  .fighter { width:250px; padding:0; overflow:hidden; }
+  /* Enemy board (duel-screen v0.60 19-2): top centre, no box, only while the enemy or the board is pointed at, or Tab is held. */
+  /* Portraits (22-12): busts cut from the idle images, a round frame; dark at 0 hp. Crop numbers are provisional. */
+  #ports { position:fixed; left:50%; top:6px; transform:translateX(-50%); z-index:2; display:flex; gap:7px; } /* half the old gap (22-13.14) */
+  .port { display:flex; flex-direction:column; align-items:center; gap:3px; padding:0; background:none; border:none; box-shadow:none; cursor:pointer; }
+  /* The hp is the background (22-13.12): dark, filled from the bottom by the hp left (--hp, set by the code), a soft light behind the head. */
+  @property --hp { syntax:'<percentage>'; inherits:false; initial-value:100%; }
+  .port i { --hp:100%; width:61px; height:76px; /* upright 4:5 (22-13.13) */ border-radius:4px; /* half the old rounding (22-13.15) */ border:3px solid var(--ink); box-shadow:0 3px 0 var(--ink); transition:--hp .3s;
+    /* layers, top first: face, the opaque fill (so the light never tints it), the light, then the dark base */
+    background-image:var(--face), linear-gradient(to top, var(--fill) var(--hp), transparent var(--hp)), radial-gradient(circle at 50% 48%, rgba(255,236,200,.42), rgba(255,236,200,0) 62%);
+    background-size:var(--fs), 100% 100%, 100% 100%; background-position:var(--fp), 0 0, 0 0; background-repeat:no-repeat; background-color:#140d09; }
+  /* The front view, leftmost cell of each 1536x1024 turnaround sheet, no weapon (22-13.18), whole head and both shoulders (22-13.19).
+     Head tops level at 19 px below the inner top, centred (user 2026-12-13: head heights matched). The enemy's sack is wider, so the player's
+     head is 1.15x the enemy's height (41.4 px against 36 px) to look as big (user 2026-12-13: the player looked smaller).
+     Head boxes in sheet px: player x74-503 y231-607 (ear tips to chin), enemy x50-516 y206-530 (sack). */
+  #portP i { --face:url(assets/rig/turnaround/player_turnaround_flat_alpha.png); --fs:169.12px 112.75px; --fp:-4.27px -6.43px; --fill:#2f5c9e; border-color:var(--p); }
+  :is(#portE, .foe) i { --face:url(assets/rig/turnaround/enemy/enemy_turnaround_alpha.png); --fs:170.67px 113.78px; --fp:-3.94px -3.89px; --fill:#8a2a1a; border-color:#c4281a; } /* each frame in its side's colour (22-13.9, 22-13.10) */
+  :is(#portE, .foe)[data-fig=shieldman] i { --face:url(assets/rig/turnaround/shieldman/shieldman_front_alpha.png); --fs:112.64px 112.64px; --fp:-28.71px -22.8px; } /* one 1024x1024 front view */
+  :is(#portE, .foe)[data-fig=beast] i { --face:url(assets/held/beast_idle.png); --fs:146px 146px; --fp:-44.6px -49px; } /* its idle drawing, the head */
+  .port i { position:relative; } .port i::after { content:''; position:absolute; left:0; right:0; bottom:var(--top, 100%); height:3px; background:#fff; opacity:0; pointer-events:none; }
+  .port i.hit::after { animation:hpTop .3s ease-out; } @keyframes hpTop { from { opacity:1; } to { opacity:0; } } /* brighter fills, the top edge flashes on a loss (duel-screen v2.32 22-40.3; colours assumed) */
+  .port.dead i { filter:brightness(.35) grayscale(.6); }
+  #ePanel { left:50%; top:96px; transform:translateX(-50%); width:260px; display:none; background:none; border:none; box-shadow:none; }
+  #ePanel.on { display:block; }
+  #ePanel .name { background:none; border:none; text-align:center; font-size:22px; color:#fff; text-shadow:var(--outline), 0 0 6px var(--ink), 0 0 10px var(--ink); } /* reads over the gate (19-2.4, 22-3) */
+  #ePanel .body { padding:2px 0; } #ePanel .ap { justify-content:center; }
+  #ePanel .chips { flex-direction:row; flex-wrap:nowrap; justify-content:center; align-items:center; gap:2px 12px; font-size:14px; color:#fff; text-shadow:var(--outline); } /* one row across, so the board stays off the enemy's head (22-25.10) */
+  .srow { display:flex; align-items:center; gap:6px; white-space:nowrap; } .srow b { font-weight:normal; } .srow .nm { font-style:normal; }
+  #eInfo.compact .nm { display:none; } #eInfo.compact .srow { gap:2px; } /* too many for one row: names go, icons and turns stay (22-25 10-3) */
+  /* Status icons (19-3, 22-25 10-1): 리소스's approved silhouettes, no frame, all one size; the turns left at the bottom right. */
+  .chips .st { position:relative; width:26px; height:26px; display:block; background:none; border:0; border-radius:0; padding:0; }
+  .chips .st img { width:26px; height:26px; display:block; }
+  .chips .st sub { position:absolute; right:-6px; bottom:-7px; font-size:16px; font-weight:bold; line-height:1; color:#fff; text-shadow:var(--outline); -webkit-text-stroke:1px #1a0f0a; paint-order:stroke fill; } /* bigger, ringed dark (22-22.9) */
+  #tip hr { border:0; border-top:1px solid var(--dim); margin:3px 0; }
+  .spark.fire { filter:sepia(1) saturate(6) hue-rotate(-25deg) brightness(1.1); scale:.7; }
+  .name { font-size:16px; padding:2px 10px 1px; color:var(--hide2); border-bottom:3px solid var(--ink); text-shadow:0 2px 0 rgba(58,33,20,.55); }
+  #pPanel .name { background:var(--p); }
+  .fighter .body { padding:7px 9px 8px; }
+  .bar { position:relative; height:22px; background:#6b4a2e; border:3px solid var(--ink); border-radius:8px; overflow:hidden; }
+  .bar > i { display:block; height:100%; transition:width .3s; box-shadow:inset 0 -5px 0 rgba(58,33,20,.22); }
+  .bar > span { position:absolute; inset:0; text-align:center; line-height:17px; color:#fff; text-shadow:var(--outline); font-size:14px; }
+  #pPanel .bar > i { background:var(--p); } #ePanel .bar > i { background:#c4281a; }
+  .ap { margin:5px 0 4px; display:flex; gap:10px; }
+  .toks { white-space:nowrap; }
+  .chips { display:flex; flex-wrap:wrap; gap:3px; font-size:13px; }
+  #pInfo:not(:empty), #eInfo:not(:empty) { background:rgba(12,7,5,.6); border-radius:8px; padding:4px 7px; } /* a dark see-through backing behind the status row only, so icons are not lost on the enemy or the floor (duel-screen 22-25 10-2) */
+  .chips i { flex-basis:100%; }
+  .chips span { background:var(--hide2); border:2px solid rgba(58,33,20,.35); border-radius:7px; padding:0 4px; }
+  .chips .focus { background:var(--gold); border-color:var(--ink); }
+
+  /* Bottom dock and hotbar (duel-screen.md v0.54 18): three blocks with a gap and no names; the key on the top corner, the resources it spends under the bottom edge. */
+  #dock { position:fixed; left:50%; bottom:8px; transform:translateX(-50%); z-index:2; display:flex; align-items:center; gap:12px; padding:22px 14px 10px; background:rgba(28,16,12,.86); border:3px solid var(--ink); border-radius:14px 12px 14px 11px; } /* one dark board (22-10) */
+  /* The hp orb (22-11.1~2): bottom-left corner, filled as high as the hp left; the status chips beside it */
+  #pPanel { left:12px; bottom:12px; width:auto; padding:0; overflow:visible; background:none !important; border:none !important; box-shadow:none !important; }
+  #pPanel .body { padding:0; display:flex; align-items:flex-end; gap:8px; }
+  #pPanel .bar { width:96px; height:96px; border-radius:50%; flex:none; box-shadow:0 3px 0 var(--ink); }
+  #pPanel .bar > i { position:absolute; left:0; right:0; bottom:0; width:100% !important; transition:height .3s; }
+  #pPanel .bar > span { line-height:90px; font-size:20px; }
+  #pPanel .chips { max-width:200px; }
+  #go { position:fixed; right:14px; bottom:14px; z-index:2; height:64px; padding:0 22px; font-size:22px; } /* apart and larger (22-11.4) */
+  #dock.down, #go.down { display:none; } /* gone together once the turn starts; the orb stays (22-11.5) */
+  #picked { position:absolute; left:50%; bottom:calc(100% + 20px); transform:translateX(-50%); display:flex; gap:5px; } /* my picks over the resource row (22-13) */
+  #picked .gapL { margin-left:46px; } /* a cell's gap before 방어, 회피 at the right end (22-13.1-1) */
+  #dockMid { display:flex; flex-direction:column; align-items:center; gap:9px; }
+  #pAp { position:absolute; left:50%; top:0; transform:translate(-50%,-50%); margin:0; padding:2px 9px; background:var(--hide2); border:2px solid var(--ink); border-radius:9px; }
+  #bar { display:flex; gap:16px; }
+  #bar .blk { position:relative; display:flex; gap:5px; }
+  #bar .blk:not(:empty) ~ .blk::before { content:''; position:absolute; left:-8.5px; top:8px; bottom:14px; width:1px; background:rgba(233,196,106,.5); } /* a line between the blocks (22-25.1) */
+  #bar .blk:empty { display:none; }
+  .hc { position:relative; width:46px; height:50px; padding:0 0 6px; display:grid; place-items:center; }
+  .hc img { width:32px; height:32px; display:block; } .hc img:is(.rpic, .rwpn) { object-fit:contain; } .hc img.rwpn { transform:translate(var(--tx, 0), var(--ty, 0)) rotate(45deg) scale(var(--s, 1.2)); } /* gear in an item slot: its own drawing */
+  .hc kbd { position:absolute; top:-8px; left:-6px; font:13px/1 "Jua","Malgun Gothic",sans-serif; background:var(--ink); color:var(--hide2); border-radius:4px; padding:2px 4px; }
+  .hc .cost { position:absolute; left:0; right:0; bottom:-8px; display:flex; justify-content:center; white-space:nowrap; }
+  .hc .cost i { width:9px; height:9px; border-width:1.5px; margin:0; }
+  .hc .beads { position:absolute; top:-2px; right:-2px; display:grid; gap:1px; } /* uses left this duel: wood beads (22-31) */
+  .hc .beads i { width:9px; height:9px; box-sizing:border-box; border:1.5px solid var(--ink); border-radius:50%; background:#b9783f; } .hc .beads i.off { background:#2b211a; border-color:#6b5a45; }
+  .hc.dim { opacity:.55; cursor:default; }
+  .hc.coming > img, .hc.coming > svg { opacity:.45; } /* a hand axe about to be picked up (20-3.5) */
+  .hc.dim kbd { background:#6b5a45; color:#a8926c; }
+  .hc .coin.lack, .hc .gem.lack { background:var(--bad); }
+  .hc.empty { border:3px dashed var(--dim); border-radius:11px 9px 11px 8px; background:var(--shade); box-shadow:none; } /* opaque: no floor prop shows through; dashed = empty (22-8.2) */
+  .hc.empty kbd { background:#6b5a45; color:#a8926c; }
+  .hc.shake { animation:shake .22s linear; }
+  .blink { animation:blink .7s ease-in-out infinite; } /* the resources the cell under the cursor would spend (18-2.3) */
+  @keyframes blink { 50% { opacity:.2; } }
+  #bar .apdot { position:absolute; top:-9px; right:-8px; margin:0; animation:apdot .35s ease-out 4 alternate; } /* 18-2.5 */
+  #go { white-space:nowrap; } /* one line (18-3.2, 22-3) */
+  #go kbd { font:13px/1 "Jua","Malgun Gothic",sans-serif; background:rgba(58,33,20,.55); color:#fff; border-radius:4px; padding:3px 5px; margin-right:3px; text-shadow:none; vertical-align:2px; } /* Enter on the button (22-9.4) */
+  .keycell kbd { font:13px/1 "Jua","Malgun Gothic",sans-serif; background:var(--ink); color:var(--hide2); border-radius:5px; padding:4px 0; text-align:center; }
+  /* Console-style cursor (duel-screen.md v0.30 14-2): one at a time, shown by a border and by size, not by colour alone. Provisional look. */
+  :is(body.kbcur .cursor, .cursor:hover) { outline:3px solid var(--ink); outline-offset:3px; scale:1.07; z-index:1; }
+  @keyframes shake { 20% { translate:-5px 0; } 50% { translate:5px 0; } 80% { translate:-3px 0; } }
+  /* Look-around labels (14-5): every wordless element names itself while Tab is held */
+  .look.cellname { white-space:normal; word-break:keep-all; text-align:center; font-size:13px; padding:1px 7px 2px; } /* a hotbar name: wraps only past two cells' width (22-6) */
+  .look { position:fixed; z-index:6; pointer-events:none; white-space:nowrap; font-size:13px; line-height:1.2; padding:1px 7px 2px; background:var(--hide2); border:2px solid var(--ink); border-radius:7px; }
+  @keyframes apdot { from { translate:0 0; } to { translate:0 -6px; } }
+  /* Key guide (UX 11-5): bottom left, each cell also works as a button. Test buttons sit above it. */
+  #keys { display:none !important; } /* no key guide on the duel screen (22-10.3) */ /* raised over the hp board when they would meet (18-3.4) */
+  #keys > div { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  /* The settings window (duel-screen 22-7): in the middle, over everything; the duel stops while it is open. */
+  #settings { position:fixed; inset:0; z-index:30; display:none; align-items:center; justify-content:center; background:rgba(20,12,8,.45); }
+  #settings.on { display:flex; }
+  #settings .sbox { display:flex; flex-direction:column; gap:9px; min-width:220px; padding:12px 18px 16px; background:var(--hide2); border:3px solid var(--ink); border-radius:14px 11px 14px 10px; box-shadow:0 4px 0 var(--ink); }
+  #settings b { font-size:20px; text-align:center; }
+  #settings hr { width:100%; border:none; border-top:2px solid var(--ink); opacity:.35; margin:2px 0; }
+  /* The dark frame of the other boards (22-25.12): name left, value right in gold, the cursor row on gold. The thin line stays (22-7.2). */
+  #settings .sbox { min-width:300px; gap:4px; padding:14px 16px 16px; background:#2e2622; border:2px solid #c9a14a; border-radius:10px; box-shadow:0 6px 18px rgba(0,0,0,.55); color:#f3e6c8; }
+  #settings b { color:#f3e6c8; margin-bottom:6px; }
+  #settings .sbox > button { display:flex; justify-content:space-between; align-items:center; gap:24px; padding:9px 14px; background:transparent; border:2px solid transparent; border-radius:6px; box-shadow:none; color:#f3e6c8; font-size:16px; text-align:left; }
+  #settings .sbox > button .v { color:#e9c46a; }
+  #settings .sbox > button:is(.cursor, :hover) { background:rgba(233,196,106,.22); border-color:#e9c46a; outline:none; }
+  #settings hr { border-top-color:#c9a14a; opacity:.4; margin:6px 0; }
+  #settings .tag { padding:0 14px; font-size:13px; color:#a8977c; } /* the two test rows under their own small name (22-25.13) */
+  body.paused *, body.paused *::before, body.paused *::after { animation-play-state:paused !important; }
+  body.inRoom #order, body.inRoom #dock, body.inRoom #go, body.inRoom #ePanel, body.inRoom #ports, body.inRoom #keys, body.inRoom .die { visibility:hidden; } /* room-screen 1.8 */
+  .keycell { display:flex; gap:6px; align-items:center; padding:3px 9px 3px 5px; font-size:14px; white-space:nowrap; } /* one line: "턴 시작" (22-3) */
+  .keycell kbd { padding:4px 6px; }
+  .keycell img { width:18px; height:18px; display:block; }
+  span.keycell { color:var(--ink); background:var(--hide2); border:3px solid var(--ink); border-radius:11px 9px 11px 8px; box-shadow:0 3px 0 var(--ink); } /* the same light ground as the button cells, read on a dark floor (22-6) */
+  /* A mouse drawn with its right button filled in: the right button takes back one step (UX 11-5.5-1) */
+  .mouse { position:relative; width:15px; height:21px; border:2px solid var(--ink); border-radius:7px 7px 8px 8px; background:var(--hide2); }
+  .mouse::after { content:''; position:absolute; top:0; right:0; width:50%; height:42%; background:var(--ink); border-radius:0 4px 0 0; }
+  #tip { position:fixed; z-index:5; display:none; width:250px; padding:6px 10px 8px; pointer-events:none; font-size:13px; text-align:left; }
+  /* Description and term boards (duel-screen 22-24, values the UX doc marks as assumed): a dark grey-brown board, cream text (contrast about 12:1),
+     width for about 22~28 Hangul, line height 1.5, words kept whole, padding 12, 4 inside a group, 12 between groups. */
+  #tip:not(.hint), #tipTerms { width:288px; padding:12px; line-height:1.5; word-break:keep-all; overflow-wrap:break-word; color:#f3e6c8;
+    background:#2e2622; border:2px solid #5c4a3a; border-image:none; border-radius:8px; box-shadow:0 4px 12px rgba(0,0,0,.45); }
+  #tip .tg { display:flex; flex-direction:column; gap:4px; } #tip .tg + .tg { margin-top:12px; }
+  #tip b { font-weight:normal; } /* the name: weaker than the core line (22-24.1) */
+  #tip .tprop:not(:has(img, i)) { padding-left:calc(1.15em + 4px); } /* no icon: indented by an icon's room, left edges even (22-24.4) */
+  #tip .meta, #tip small, body.inRoom #tip .meta { color:rgba(243,230,200,.6); } /* kind lines: the cream at 60% (22-24.6) */
+  :is(#tip, #tipTerms) .term { color:var(--lit); text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:4px; } /* a word with a card (22-38.11) */
+  :is(#tip, #tipTerms) .up { color:#7fc97a; } :is(#tip, #tipTerms) .down { color:#fd8076; } /* good or bad for the player, on the number only (22-38.18) */
+  #tip.on { display:block; }
+  #tip b { display:block; font-size:16px; }
+  #tip.hint { width:auto; white-space:nowrap; padding:2px 10px 3px; } /* a bare name for a wordless element (UX 10-7) */
+  #tip.hint .hint2 { display:block; font-size:13px; } /* the gem's small second line (duel-screen v2.05 22-38) */
+  #tip .meta { color:var(--dim); }
+  /* Description boards (duel-screen 22-22): the core line big, attributes one a line, numbers bold, terms gold; Tab-only lines (22-22.8) */
+  #tip .tcore { font-size:16px; } #tip small { font-size:13px; } /* no bold anywhere: Jua has one weight (22-38.17) */
+  body:not(.ctrlheld) .dmgF, body.ctrlheld .dmgR { display:none; } /* the expected damage, the dice while Ctrl is held (22-26) */
+  /* Range and dice in one place, as wide as the longer: nothing moves when Ctrl goes down (22-38.22, 22-37.12). In a reward card's sentence they flow. */
+  .rf { display:inline-grid; white-space:nowrap; } body .rf > .dmgR, body .rf > .dmgF { grid-area:1/1; display:block; justify-self:start; } /* each patch only as wide as its own text (22-38.13-1) */ body:not(.ctrlheld) .rf > .dmgF, body.ctrlheld .rf > .dmgR { visibility:hidden; }
+  body:not(.ctrlheld) .rcmpd:not(:has(> :not(.dmgF))), body.ctrlheld .rcmpd:not(:has(> :not(.dmgR))) { display:none; } /* no row left to show */
+  #tipTerms { position:fixed; z-index:5; display:none; pointer-events:none; font-size:13px; text-align:left; }
+  #tipTerms.on { display:block; } #tipTerms > div { padding:12px; background:var(--board); border:2px solid var(--line); border-radius:8px; box-shadow:0 4px 12px rgba(0,0,0,.45); } #tipTerms > div + div { margin-top:6px; } /* an equipment action's board, then one card a term (22-38.12, 21) */
+  body:not(.ctrlheld) #tipTerms:not(.one) { visibility:hidden; } #tip .term { pointer-events:auto; cursor:help; } .tcard .tring { float:right; width:34px; height:34px; margin:0 0 4px 6px; } /* one word's card without Ctrl, the area cards' ring (22-40.6) */ /* placed all the same, seen while Ctrl is down */
+  /* The boards of 22-38 (.dr) and the term cards (.tcard). Sizes 20, 17, 14, 13 (17); spaces 4, 8, 12, 16 only (19). */
+  :is(#tip, #tipTerms > div):has(> .dr > .dcost) { padding-bottom:0; } .dr { position:relative; font-size:14px; } .dr .dhead { min-height:44px; padding-right:56px; } .dline { display:flex; gap:12px; white-space:nowrap; } .dr .dhead .dline { margin-top:4px; }
+  :is(#tip, #tipTerms) .dhead > b { display:block; font-size:20px; line-height:1.2; font-weight:normal; } :is(#tip, #tipTerms) .dr .dhead .meta { font-size:13px; color:var(--mute); }
+  .dpic { position:absolute; right:-2px; top:-2px; width:52px; height:52px; } .dpic img { display:block; width:52px; height:52px; object-fit:contain; } .dpic img.rwpn { transform:translate(var(--tx, 0), var(--ty, 0)) rotate(45deg) scale(var(--s, 1.2)); }
+  .dpic .spic { position:absolute; right:-6px; bottom:-6px; width:26px; height:26px; } .dpic .spic img { width:26px; height:26px; } /* the gear an action comes from (room-screen 15-5) */
+  .dpic .act img { -webkit-mask:radial-gradient(closest-side, #000 72%, transparent 100%); mask:radial-gradient(closest-side, #000 72%, transparent 100%); } /* the cell's icon without its frame */
+  .deff { display:flex; flex-direction:column; gap:4px; margin-top:8px; border-top:1px solid rgba(243,230,200,.22); padding-top:8px; } .deff + .deff { margin-top:16px; border-top:0; padding-top:0; } .deff > * + .dif { margin-top:12px; } /* 16 with the gap */
+  :is(#tip, #tipTerms) .dr .tcore { font-size:17px; line-height:1.4; white-space:nowrap; } :is(#tip, #tipTerms) .dr .deff :is(.meta, small) { font-size:14px; color:#dcc9a0; }
+  .dthen, .dsub { border-left:2px solid rgba(243,230,200,.22); padding-left:10px; } .dthen { margin-top:4px; }
+  .dsub { display:flex; flex-direction:column; gap:4px; font-size:13px; line-height:1.4; color:var(--mute); white-space:nowrap; } .dsub .fire { color:#f5a15c; } .dsrc { font-size:13px; color:var(--mute); }
+  .dsub > div { position:relative; } body:not(.ctrlheld) .dsub:has(> :nth-child(4)) > :nth-child(n+4) { visibility:hidden; } .dmore { position:absolute; left:0; top:calc(50% - .21em); height:.42em; visibility:visible; } body.ctrlheld .dmore { display:none; } /* three lines, then the dots (4-1) */
+  .dcost { display:flex; justify-content:space-between; align-items:center; min-height:28px; margin:12px -12px 0; padding:0 12px; border-top:1px solid rgba(243,230,200,.18); border-radius:0 0 6px 6px; background:rgba(233,196,106,.12); font-size:13px; color:var(--mute); } #tip .rcmp .dcost { margin-inline:0; }
+  .tcard > b { display:block; font-size:17px; line-height:1.2; font-weight:normal; color:var(--lit); } .tcard > .dline { display:block; margin-top:4px; } .tcard .deff { gap:0; } .tcard .tbig { font-size:14px; line-height:1.4; } .tcard .meta { color:#dcc9a0; } /* a step smaller than the boards (14) */
+  .rhead { padding:2px 10px 4px; font-size:14px; color:#dcc9a0; } body:not(.inRoom) .rpop { width:280px; box-sizing:border-box; } body:not(.inRoom) .ri { white-space:nowrap; } .ri .rf { display:inline-grid; gap:0; justify-items:end; } /* 22-37.5, 12 */
+  #tip:has(> .dchip) { border-top-right-radius:0; }
+  #tip .dchip { position:absolute; right:-2px; bottom:calc(100% + 2px); display:flex; align-items:center; gap:6px; padding:3px 8px; background:var(--board); border:2px solid var(--line); border-bottom:0; border-radius:8px 8px 0 0; font-size:13px; line-height:1.3; white-space:nowrap; color:var(--cream); }
+  #tip .dchip kbd { font:inherit; padding:0 5px; border:1px solid var(--mute); border-radius:4px; } body.ctrlheld #tip .dchip { color:#2a211a; background:#e9c46a; } body.ctrlheld #tip .dchip kbd { border-color:#2a211a; }
+  img.inl, svg.inl { width:auto !important; height:1.15em !important; display:inline !important; vertical-align:-.2em; margin:0 !important; } :is(#tip, #tipTerms) .inl { margin-right:-.22em !important; } /* close to its word (22-38.1) */
+  button { font:inherit; color:var(--ink); background:var(--hide2); border:3px solid var(--ink); border-radius:11px 9px 11px 8px; padding:3px 12px;
+           box-shadow:0 3px 0 var(--ink); cursor:pointer; transition:transform .06s, box-shadow .06s; }
+  button:hover:not(:disabled) { background:#fffbe9; }
+  button:active:not(:disabled) { transform:translateY(3px); box-shadow:0 0 0 var(--ink); }
+  button:disabled { opacity:.45; cursor:default; box-shadow:none; transform:translateY(3px); }
+  button.primary { background:var(--bad); color:#fff; font-size:17px; padding:4px 18px; text-shadow:0 2px 0 rgba(58,33,20,.6); }
+  button.primary:hover:not(:disabled) { background:#e55a42; }
+
+  /* Log board (UX 2, 8): folded at the start. Folded, it shows only the reason line; the log keeps filling underneath. */
+  #logBody { margin-top:4px; max-height:calc(100vh - 150px); overflow:auto; font:13px/1.4 "Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;
+             scrollbar-width:thin; scrollbar-color:var(--ink) transparent; }
+  #logBody.folded { display:none; }
+  #settings #logBody { width:min(560px, 80vw); max-height:50vh; background:#fff8e6; border:2px solid var(--ink); border-radius:8px; padding:4px 8px; }
+  #logBody div { padding:3px 0; border-bottom:2px dotted rgba(58,33,20,.3); }
+  #logBody div:last-child { border-bottom:0; }
+  #logBody b { font-weight:bold; color:var(--bad); }
+  #logBody .why { font-weight:bold; }
+  #logBody .t { font:13px/1.5 "Jua","Malgun Gothic",sans-serif; background:var(--ink); color:var(--gold); border-radius:6px; padding:0 7px; margin:3px 0; border-bottom:0; }
+
+  /* Small popups placed next to the fighters by main.js */
+  .pop { position:fixed; z-index:3; display:none; padding:6px 10px; text-align:center; } /* above the boards and the bottom panel: dice and QTE are never hidden under them */
+  .pop.on { display:block; }
+  /* Clash dice (UX 12-1): no window. A small die with the total sits over each fighter's head, beside the action icon; main.js keeps it there. */
+  .die { position:fixed; z-index:3; display:none; pointer-events:none; transform:translate(-50%,-100%); transform-origin:50% 100%;
+         transition:transform .15s, opacity .15s; }
+  .die.on { display:block; }
+  .die .pair { position:absolute; left:50%; bottom:100%; transform:translateX(-50%); padding:0 4px; border-radius:4px; background:var(--hide2); color:var(--ink); font-size:13px; white-space:nowrap; } /* ranged disadvantage: both d20, the dropped one struck out */
+  .die .pair:empty { display:none; }
+  .die .near { position:absolute; right:100%; top:50%; transform:translate(-4px,-50%); width:22px; height:22px; padding:2px; border:2px solid var(--ink); border-radius:6px; background:var(--hide2); display:none; pointer-events:auto; } /* ranged disadvantage: the two stood close (duel-screen 22-15.7) */
+  .die .near.on { display:block; } .die .near svg { width:100%; height:100%; display:block; fill:var(--ink); }
+  /* d20 face: ink hexagon with a sand (gold when it wins) hexagon inside */
+  .die .face { position:relative; z-index:0; width:40px; height:44px; display:grid; place-items:center; font-size:20px; padding-top:2px; }
+  .die .face::before, .die .face::after { content:''; position:absolute; z-index:-1; inset:0; background:var(--ink);
+                                           clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%); }
+  .die .face::after { inset:3px; background:var(--hide2); }
+  .die.win { transform:translate(-50%,-100%) scale(1.4); } /* the winner: gold, about 56px; the loser 40px, grey at 75% (22-25.6) */
+  .die.win .face::after { background:var(--gold); }
+  .die.lose { opacity:.75; filter:grayscale(1); }
+  /* Natural 20 / 1 without words (UX 10-5.2, 10-5.5-2): a glow around the die's edge, bright gold for 20, dark red for 1 - never the number's colour */
+  .die.nat20 .face { filter:drop-shadow(0 0 2px #fff) drop-shadow(0 0 6px var(--gold)) drop-shadow(0 0 6px var(--gold)); }
+  .die.nat1 .face { filter:drop-shadow(0 0 2px #000) drop-shadow(0 0 6px #4a1010) drop-shadow(0 0 6px #4a1010); }
+  /* The stopped die shows the total only (UX 10-5.5): green when the modifier raised the roll, red when it lowered it, ink when equal */
+  .die .face.up { color:#1b7a2c; } .die .face.down { color:#c4281a; }
+  /* Reroll or not (UX 17-3): two buttons at the bottom centre, where the hidden hotbar stands, in its ratio; their words show over them while Tab is held (22-29) */
+  #reroll { position:fixed; left:50%; bottom:32px; transform:translateX(-50%); z-index:3; display:none; gap:16px; }
+  #reroll.on { display:flex; }
+  #reroll .keychip { display:flex; align-items:center; justify-content:center; gap:8px; min-width:88px; height:48px; padding:0 12px; }
+  #reroll kbd { font:18px/1 "Jua","Malgun Gothic",sans-serif; background:var(--ink); color:var(--hide2); border-radius:6px; padding:5px 8px; }
+  #reroll #reAp { display:flex; gap:2px; } #reroll .gem { width:18px; height:18px; }
+  .fallen { position:fixed; width:1px; height:1px; pointer-events:none; } /* a thrown weapon's place, so that Tab can name it (UX 17-2.6) */
+  .fallen.hot::after { content:'▼'; position:absolute; left:0; bottom:24px; transform:translateX(-50%); font-size:20px; line-height:1; color:#f4b81e; -webkit-text-stroke:4px #3a2114; paint-order:stroke fill; } /* the hand axe to pick up (17-7.4) */
+  /* A shot cut out of the air (clash.md v0.20 UX 12); provisional size */
+  .slash { position:absolute; width:130px; height:130px; border-radius:50%; border:13px solid transparent; border-top-color:#fff3c4; filter:drop-shadow(0 0 2px var(--ink)); animation:slash .26s ease-out forwards; }
+  @keyframes slash { from { transform:translate(-50%,-50%) rotate(calc(var(--a) - 75deg)) scale(.7); opacity:1; } 60% { opacity:1; } to { transform:translate(-50%,-50%) rotate(calc(var(--a) + 75deg)) scale(1.15); opacity:0; } }
+  #qte { padding:0; background:none; border:none; box-shadow:none; } /* the ring alone (22-9.3) */
+  #qte canvas { display:block; margin:2px auto; }
+
+  #floaters { position:fixed; inset:0; pointer-events:none; }
+  .acticon { position:fixed; transform:translate(-50%,-100%); pointer-events:none; display:none; filter:drop-shadow(0 3px 0 rgba(30,16,8,.55)); }
+  .acticon.on { display:block; }
+  .floater.fin { font-size:calc(24px * var(--fin, 1.5)); } /* the clash winner's hit (clash.md v0.4 UX 4); a crit below is larger still */
+  .floater.big { font-size:42px; } /* doubled damage (UX 10-5.4) */
+  /* Clash spark (clash.md v0.4 UX 3): image set in main.js from parts.json fx; provisional size, as the star it replaces */
+  .spark { position:absolute; width:54px; height:54px; background:center/contain no-repeat; animation:spark .22s ease-out forwards; }
+  @keyframes spark { from { transform:translate(-50%,-50%) scale(.3); opacity:1; } to { transform:translate(-50%,-50%) scale(1.5) rotate(40deg); opacity:0; } }
+  .floater { position:absolute; transform:translate(-50%,-50%); font-size:24px; text-shadow:var(--outline);
+             animation:rise 1.2s ease-out forwards; white-space:nowrap; }
+  @keyframes rise { from { opacity:1; margin-top:0; } 70% { opacity:1; } to { opacity:0; margin-top:-40px; } }
+  /* A keep roll's or a save's result (duel-screen v2.03 22-39, UX 설계's roll-result.js) */
+  .floater.rr.ok { display:flex; align-items:center; gap:10px; padding:6px 16px 6px 8px; border-radius:6px; background:rgba(16,10,8,.72); box-shadow:0 0 0 1px rgba(255,230,190,.18); color:#f3ead8; font-size:22px; text-shadow:none; }
+  .floater.rr.ok img { width:30px; height:30px; } .floater.rr.ok b { color:#ffe066; font-weight:700; }
+  .floater.rr.bad { --o:#1a0e08; font-size:26px; font-weight:700; color:#ff5a48; text-shadow:-2px -2px 0 var(--o),2px -2px 0 var(--o),-2px 2px 0 var(--o),2px 2px 0 var(--o),0 -2px 0 var(--o),0 2px 0 var(--o),-2px 0 0 var(--o),2px 0 0 var(--o),0 3px 6px rgba(0,0,0,.6); }
+  .floater.rr.bad i { font-style:normal; font-weight:400; font-size:20px; color:#d8ccb4; margin-left:8px; }
+  @keyframes pop { from { transform:scale(.7); } 60% { transform:scale(1.15); } to { transform:scale(1); } }
+  /* The room (room-screen.md v0.23 10): the cell is the 3D scene; this layer holds its status, tags and the board in the middle. */
+  #room { position:fixed; inset:0; z-index:4; display:none; pointer-events:none; }
+  #room.on { display:block; }
+  #rDim, #rGold, #rPanel, #rKeys, #rExit, #rPop { pointer-events:auto; }
+  #rExit { position:fixed; left:6px; top:38%; display:none; flex-direction:column; align-items:center; gap:4px; padding:14px 14px 18px 10px; font:inherit; font-size:18px; color:#f3e6c8;
+           background:linear-gradient(90deg, #1d130e, #2b1c14); border:2px solid #c9a24a; border-radius:6px; cursor:pointer; /* off the edge with all four sides, not cut at the left (user report 2026-12-18) */
+           clip-path:polygon(0 0, 100% 0, 100% 88%, 50% 100%, 0 88%); /* a hanging flag, notched at the bottom */ }
+  #rExit img { width:25.6px; } /* 36 at 1920x1080 */
+  #rExit:hover { color:#f4c22e; background:linear-gradient(90deg, #2b1c14, #3d2819); }
+  #room.open #rExit { display:flex; }
+  /* The shop (11-2): no gold board, a worn cloth about 70% of the screen wide; the things lie on it with no squares. */
+  #rBody.rshop { width:1160px; aspect-ratio:16 / 7; height:auto; box-sizing:border-box; /* the cloth drawing's 1600x700, never stretched: 85% of 1920x1080's width */ display:flex; flex-direction:column; justify-content:center; padding:46px 82px; /* 11-6.1~2: bigger cloth, the row in its middle */ border-image:none; border:none; background:url(assets/shop/shop_cloth.png) center / 100% 100% no-repeat; }
+  .rshop > div { display:grid; grid-template-columns:1fr auto; grid-template-rows:auto auto auto; column-gap:41px; align-items:center; }
+  .rshop .sg, .rshop .sk, .rshop .si { grid-column:1; justify-content:space-around; } .rshop .sg { grid-row:1 / span 3; } /* the goods row beside the whole service column, so both sit at the cloth's middle (11-6.2) */
+  /* The services off the cloth on its right, the picture alone with its price under it (room-screen v0.76 11-2.3); the cloth moves left to make room. */
+  #rBody.rshop { position:relative; overflow:visible; translate:-70px 0; } .rshop > div { grid-template-columns:1fr; }
+  .rshop .ssv { position:absolute; left:100%; top:50%; transform:translateY(-50%); margin-left:22px; gap:30px; justify-content:center; flex-direction:column; }
+  .rshop .ssv .rcell { position:relative; background:none !important; border:none !important; border-image:none !important; box-shadow:none !important; outline:none !important; }
+  .rshop .ssv .rcell img.ric { width:104px; height:104px; } /* the services' own pictures, clear around (room-screen v0.77 11-4.3) */
+  #tip .dmgR, #tip .dmgF { background:rgba(240,200,106,.18); border-radius:4px; padding:0 4px; box-decoration-break:clone; } /* what Ctrl swaps, on a soft gold patch, apart from the terms' underline (duel-screen 22-38.13-1) */
+  .rshop :is(.sg, .sk, .si, .ssv) .rcell { border-image:none !important; background:none !important; outline:none; height:auto; }
+  .rshop .sg .rcell { width:150px; } .rshop .sg .rcell :is(img, .tri) { width:120px; height:120px; font-size:80px; line-height:120px; } /* 80% of the 150px place (user request 2026-12-14) */ /* 4 in one row, one size (11-5.1) */
+  .rshop .rcell img.rpic { object-fit:contain; }
+  .rshop .rcell img.rwpn { object-fit:contain; transform:translate(var(--tx, 0), var(--ty, 0)) rotate(45deg) scale(var(--s, 1.35)); } /* its long side fits the square, so tilted it is as long as a lying-down drawing's diagonal (same size, user request 2026-12-14) */ /* the duel's weapon drawing, lying on the cloth (11-4.1) */
+  .rshop :is(.sg, .sk, .si, .ssv) .rcell > :first-child { transition:transform .12s, filter .12s; transform-origin:50% 100%; } /* grows upward from its bottom (11-3.4) */
+  .rshop :is(.sg, .sk, .si, .ssv) .rcell > img.rwpn:first-child { transform-origin:50% 50%; } /* a tilted weapon turns about its middle, else it sits off to the right (user report 2026-12-14) */
+  .rshop .rcell .pr { position:relative; z-index:2; } /* the price, and the selling board's '+N', always over the picture (11-3.4) */
+  .rshop :is(.sg, .sk, .si, .ssv) .rcell:is(:hover, body.kbcur .cur, .ssel) > :first-child { /* the keyboard cursor's glow only after an arrow key (11-6.3~4) */ transform:scale(1.15); filter:drop-shadow(2px 0 0 #ffe9a8) drop-shadow(-2px 0 0 #ffe9a8) drop-shadow(0 2px 0 #ffe9a8) drop-shadow(0 -2px 0 #ffe9a8); }
+  .rshop :is(.sg, .sk, .si, .ssv) .rcell:is(:hover, body.kbcur .cur, .ssel) > img.rwpn { transform:translate(calc(var(--tx, 0px) * 1.15), calc(var(--ty, 0px) * 1.15)) rotate(45deg) scale(calc(var(--s, 1.35) * 1.15)); }
+  .rshop :is(.sg, .sk, .si, .ssv) .rcell.empty { visibility:hidden; } /* a bought thing leaves its place empty (11-3.2) */
+  .rshop .rcell .pr { font-size:18px; text-shadow:var(--outline); }
+  /* 팔기: my things on the cloth (room-screen 11-7) */
+  .rshop .sg.sl { flex-wrap:wrap; justify-content:center; gap:16px; }
+  .rshop .sg.sl .rcell { width:96px; position:relative; overflow:visible; }
+  .rshop .sg.sl .rcell :is(img, .tri) { width:76px; height:76px; font-size:48px; line-height:76px; }
+  .rshop .sl .sbtn { position:absolute; top:100%; left:50%; transform:translateX(-50%); margin-top:4px; white-space:nowrap; padding:3px 10px; font-size:15px; color:#ffe9a8; background:#2a1a10; border:2px solid #ffd24a; border-radius:4px; z-index:2; }
+  #rDim { position:fixed; inset:0; display:none; background:rgba(0,0,0,.4); } /* only while a board is up (10-4.2) */
+  #room.open #rDim { display:block; }
+  #rPanel { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); display:none; flex-direction:column; gap:8px; }
+  #room.open #rPanel { display:flex; }
+  #rHead { display:flex; align-items:center; gap:8px; }
+  #rClose { margin-left:auto; font:inherit; font-size:20px; width:40px; height:40px; color:var(--ink); background:var(--hide); border:3px solid var(--ink); border-radius:10px; cursor:pointer; }
+  #rBody { position:relative; } /* .panel is fixed elsewhere: here it sits in the board */
+  #rGold { position:fixed; left:118px; bottom:12px; font-size:22px; color:var(--hide2); text-shadow:var(--outline); } /* beside the hp orb, its bottom on the orb's (10-1.2) */
+  .rtag { position:fixed; z-index:1; transform:translate(-50%,-100%); display:none; pointer-events:none; } /* a place's name and key over it (10-2.2) */
+  .rtag.on { display:flex; }
+  .rtag.rarrow { width:0; height:0; border:16px solid transparent; border-top:22px solid #f0c86a; border-bottom:0; filter:drop-shadow(0 0 2px #000) drop-shadow(0 2px 3px rgba(0,0,0,.6)); margin-top:-10px; animation:rbob 1.2s ease-in-out infinite; } /* 결투 시작: a gold down arrow (room-screen v0.82 10-2.4-1) */
+  @keyframes rbob { 50% { margin-top:-20px; } }
+  .rfloat { position:absolute; top:6px; font-size:18px; text-shadow:var(--outline); color:var(--hide2); animation:rise .9s ease-out forwards; pointer-events:none; }
+  #rMenu { display:flex; gap:8px; }
+  #rMenu button { position:relative; font:inherit; font-size:18px; text-align:left; padding:8px 12px; color:var(--ink); background:var(--hide); border:3px solid var(--ink); border-radius:10px; cursor:pointer; }
+  #rMenu button.on { background:var(--gold); }
+  #rMenu .new { position:absolute; right:8px; top:8px; width:10px; height:10px; border-radius:50%; background:var(--bad); }
+  #rBody { padding:12px 18px; min-width:420px; }
+  #rMenu button.cur, body.kbcur :is(.rcell.cur, .ri.cur), .ri:hover { outline:3px solid var(--gold); outline-offset:2px; }
+  .rrow { display:flex; gap:10px; align-items:center; margin:8px 0; }
+  .rlab { width:58px; flex:none; color:var(--dim); }
+  .rrow.store { margin-top:24px; padding:6px; border-radius:10px; background:rgba(58,33,20,.18); }
+  .rcell { position:relative; font:inherit; width:92px; height:84px; padding:4px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
+           color:var(--ink); background:var(--hide2); border:3px solid var(--ink); border-radius:10px; cursor:pointer; }
+  .rcell img { width:34px; height:34px; }
+  .rcell .tri { font-size:26px; line-height:34px; }
+  .rcell .nm { font-size:13px; line-height:1.1; text-align:center; }
+  .rcell .pr { font-size:14px; }
+  .rcell .new { position:absolute; right:-4px; top:-4px; width:10px; height:10px; border-radius:50%; background:var(--bad); }
+  .rcell .no { position:absolute; left:4px; top:1px; font-size:13px; color:var(--dim); }
+  .rcell .src { position:absolute; right:2px; bottom:1px; } .rcell .src img { width:18px; height:18px; } .rcell .src.tri { font-size:13px; line-height:1; }
+  .rcell.rfrom { opacity:.35; } .rcell.rok { box-shadow:0 0 0 3px var(--good); } .rcell.rno { filter:brightness(.5); }
+  .rghost { position:fixed; z-index:7; pointer-events:none; opacity:.9; }
+  #tip .rcmp { display:flex; gap:10px; } #tip .rcmp > div { flex:1; } #tip:has(.rcmp) { width:618px; /* as wide as the room right of the loadout's left window (room-screen 12-4.3) */ }
+  #tip .rcmpd { margin-top:4px; border-top:1px solid var(--dim); padding-top:3px; }
+  #tip .rcmpd img { width:18px; height:18px; vertical-align:middle; }
+  .rgold { white-space:nowrap; }
+  .rcell.weapon { border-radius:3px; }
+  .rcell.trinket { border-radius:26px; }
+  .rcell.empty { background:transparent; border-style:dashed; border-color:var(--dim); }
+  .rshop .rcell.empty { cursor:default; }
+  .rcell.poor > :not(.pr) { opacity:.55; } .rcell.poor .pr { color:var(--bad); -webkit-text-stroke:4px #17110d; paint-order:stroke fill; } /* the picture alone dims; the price stays clear on the red cloth (room-screen.md v0.49) */
+  .rcell.full .pr { opacity:.55; color:inherit; -webkit-text-stroke:0; } /* full hp: both dim, and not red, as gold is not what is missing (v0.50) */
+  .rcell.noroom::after { content:'⊘'; position:absolute; right:5px; top:2px; color:var(--bad); font-size:16px; }
+  .rcell.shake { animation:shake .22s linear; }
+  .rrow.store .rcell { filter:brightness(.88); }
+  .rcell.rgo { width:auto; height:auto; padding:6px 14px; margin-top:4px; background:var(--bad); color:var(--hide2); } .rcell.rgo .nm { font-size:15px; }
+  .rpop { position:fixed; z-index:5; /* over the room and the duel's hotbar */ display:none; padding:8px; min-width:170px; }
+  .rpop.on { display:block; }
+  .ri { display:flex; justify-content:space-between; gap:18px; padding:6px 10px; border-radius:6px; cursor:pointer; }
+  .ri.dim { opacity:.45; } .rpop hr { margin:12px 10px; border:0; border-top:1px solid rgba(243,230,200,.28); } /* clear of the gold frame of a row beside it (22-37.5) */
+  .ri span { display:flex; align-items:center; gap:8px; }
+  .ri img { width:26px; height:26px; object-fit:contain; } .ri img.rwpn { transform:translate(var(--tx, 0), var(--ty, 0)) rotate(45deg) scale(var(--s, 1.2)); } /* 강타's weapons (22-30) */
+  #rKeys { display:none; pointer-events:none; }
+  body.tabheld #room:not(.open) #rKeys { display:flex; position:fixed; bottom:12px; right:12px; left:240px; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+  .rgo .nm { white-space:nowrap; }
+  #rMenu button kbd, .rgo kbd { font:13px/1 "Jua","Malgun Gothic",sans-serif; background:var(--ink); color:var(--hide2); border-radius:4px; padding:3px 5px; margin-right:6px; vertical-align:2px; }
+  #rMenu button kbd { margin:0 0 0 6px; } /* '상점 Q': the name, then its key (10-4.3) */
+  #end { position:fixed; inset:0; z-index:6; display:none; align-items:center; justify-content:center; background:rgba(27,23,18,.45); }
+  #end.on { display:flex; }
+  #end .box { padding:18px 44px 22px; text-align:center; }
+  #end .big { font-size:46px; margin-bottom:8px; text-shadow:var(--outline); }
+  #endNote { margin-bottom:12px; font-size:15px; white-space:pre-line; } #endNote:empty { display:none; }
+  /* reward cards of a won duel (duel-screen 22-20): one row, same size and frame; an item card's board over the window */
+  #endCards { display:flex; gap:14px; justify-content:center; }
+  /* Reward cards (22-20.1, 4, 7): no box, the arena darkened, cards and words large. */
+  #end.cards { --ui:var(--u1); background:rgba(0,0,0,.72); } /* px from here on are at 1920x1080 (22-20.4, 7) */ #end.cards .box { padding:0; border:0; background:none; } #end.cards .big { margin:0; font-size:78px; line-height:1; } #end.cards #endNote { margin:14px 0 56px; font-size:28px; line-height:1.4; color:#dcc9a0; } #end.cards #endCards { gap:56px; }
+  /* The tarot frame (assets/ui/README.md '보상 카드 틀', user approval 2026-12-19): 294×440, picture box (22, 41) 250×250, name band (32, 321) 230×45. */
+  .ecard { position:relative; width:294px; height:440px; padding:0; border:0; border-radius:0; box-shadow:none; background:url(assets/ui/reward_card.png) 0 0 / 100% 100%; color:var(--cream); font:inherit; cursor:pointer; }
+  .ecard .art { position:absolute; left:22px; top:41px; width:250px; height:250px; display:flex; align-items:center; justify-content:center; } .ecard .art img { width:205px; height:205px; object-fit:contain; } .ecard .art img:is(.rpic, .rwpn) { width:170px; height:170px; } /* within 82% of the 250 box, plain on the paper (no glow mask) */ .ecard .art img.rwpn { transform:translate(var(--tx, 0), var(--ty, 0)) rotate(45deg) scale(var(--s, 1.2)); }
+  .ecard b { position:absolute; left:32px; top:321px; width:230px; height:45px; display:block; line-height:45px; text-align:center; white-space:nowrap; /* not flex: flex drops the space before the green number */ font-size:36px; font-weight:normal; color:#f3e6d2; } .ecard .up { color:#7fc97a; }
+  body:has(#end.on) :is(#tip, #tipTerms) { z-index:7; }
+  .rdot { position:absolute; z-index:3; width:14px; height:14px; border-radius:50%; background:var(--gold); border:2px solid var(--ink); transform:translate(-50%, -100%); pointer-events:none; }
+  #qteCanvas { width:120px; height:120px; } /* a CSS size, so it grows with the UI scale */
+  @media (prefers-reduced-motion: reduce) { .die, button, .bar > i { transition:none; } }
+
+  /* Duel HUD in dark and gold frames (assets/ui/README.md, user decision 2026-12-13): last, so it wins over the cream look above.
+     Places and sizes stay; only the paint changes. */
+  #order, #dock, #order .cell, #bar .hc, #picked .hc, #go, #pAp, #turnInfo b, .port i { background-color:transparent; box-shadow:none; border-color:transparent; border-style:solid; }
+  #order { border-image:url(assets/ui/duel_panel.png) 32 fill / 16px stretch; color:#f3e6c8; }
+  #dock { background:none; border-image:url(assets/ui/duel_panel_plain.png) 32 fill / 16px stretch; }
+  #dock::after { content:''; position:absolute; left:50%; bottom:-2px; width:10px; height:10px; transform:translateX(-50%); background:url(assets/ui/duel_gem.png) center / contain no-repeat; pointer-events:none; } /* the top gem is under #pAp */
+  #order .cell, #bar .hc, #picked .hc { border-image:url(assets/ui/duel_slot.png) 14 fill / 7px stretch; color:#f3e6c8; }
+  #order .cell.none, #bar .hc.empty { border-image:url(assets/ui/duel_slot_empty.png) 14 / 7px stretch; background:rgba(14,9,7,.55); }
+  :is(body.kbcur .cursor, .cursor:hover):is(#bar .hc, #order .cell, #picked .hc) { border-image:url(assets/ui/duel_slot_on.png) 14 fill / 7px stretch; }
+  :is(body.kbcur .cursor, .cursor:hover):is(#dock *, #order *, #go) { outline-color:#e9c46a; }
+  #orderDef:not(:empty) { border-top-color:rgba(233,196,106,.35); }
+  #bar .hc kbd, #bar .hc.dim kbd, #bar .hc.empty kbd { background:none; color:#e8d6ae; text-shadow:0 1px 0 #000; }
+  #bar .hc.empty.used kbd { color:#6b5a45; } /* a slot used up this duel: its key dimmed (13-1.6, 22-25.1-1) */
+  body:not(:has(#looks)) #bar .hc kbd { visibility:hidden; } /* the key shows only while Tab is held; the key still works (22-16) */
+  #go { border-image:url(assets/ui/duel_button.png) 20 fill / 10px stretch; color:#fff3dc; }
+  #go:hover:not(:disabled) { background:transparent; border-image:url(assets/ui/duel_button_hover.png) 20 fill / 10px stretch; }
+  #go kbd { background:rgba(0,0,0,.4); }
+  #pAp, #turnInfo b { border-image:url(assets/ui/duel_chip.png) 12 fill / 6px stretch; color:#f3e6c8; }
+  #pAp { z-index:1; }
+  #pPanel .bar { box-shadow:none; }
+  #pPanel .body { position:relative; }
+  #pPanel .body::before { content:''; position:absolute; left:-8px; bottom:-8px; width:112px; height:112px; z-index:1; background:url(assets/ui/duel_orb_ring.png) center / contain no-repeat; pointer-events:none; } /* over the orb, outside its round clip */
+  .port i { border-image:url(assets/ui/duel_port.png) 18 / 9px stretch; }
+
+  /* The bottom row (2026-12-13 user decision, 리소스 mock_step4): orb, hotbar board and a round start button of the orb's size in one centred line. */
+  #hudRow { position:fixed; left:0; right:0; margin-inline:auto; width:max-content; bottom:8px; z-index:2; display:flex; align-items:center; gap:14px; pointer-events:none; } #hudRow > * { pointer-events:auto; } /* the gaps let a click through to the floor and the door */
+  #hudRow > #dock, #hudRow > #go { position:relative; left:auto; right:auto; bottom:auto; transform:none; zoom:1; }
+  #hudRow > #pPanel { position:fixed; left:12px; right:auto; bottom:12px; transform:none; zoom:1; } /* always in the bottom-left corner, as in the cell (22-17.1, 22-11.5) */
+  #hudRow > #dock.down { display:flex; visibility:hidden; } #hudRow > #go.down { display:block; visibility:hidden; } /* gone at the turn start, the orb kept in its place (22-11.5) */
+  #hudRow #pPanel .chips { position:absolute; left:0; bottom:calc(100% + 14px); } /* no room beside the orb now */
+  /* The hp orb, second drawing (assets/ui/README.md 2안, 2026-12-13), bottom up: dark glass, red liquid shown from the bottom by the hp left,
+     a white heart over the number, the thick black rim with its shine on top. The room's orb is the same (2026-12-13).
+     0 to 100% runs over the glass inside the rim (13 to 179 of 192, the 6.5px border). The drawing is empty at its top, so from its waves up a plain red
+     covers it, and the surface line is the border at the height now: at full it is behind the rim (22-34). */
+  #hudRow #pPanel .bar { background:url(assets/ui/duel_hp_glass.png) center / contain no-repeat border-box; border:6.5px solid transparent; }
+  #hudRow #pPanel .bar > i { --r:#f31928; box-sizing:border-box; border-top:2px solid #ff8674; box-shadow:none;
+    background:linear-gradient(to top, transparent 62px, var(--r) 62px) center bottom / 100% 83px no-repeat, url(assets/ui/duel_hp_liquid.png) center bottom -6.5px / 96px 96px no-repeat; }
+  #hudRow #pPanel .bar.hit > i { --r:#fffaf3; background-image:linear-gradient(to top, transparent 62px, var(--r) 62px), url(assets/ui/duel_hp_liquid_hit.png); }
+  #hudRow #pPanel .bar > span { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; line-height:1; font-size:15px; /* 25% under the old 20px (user request 2026-12-13) */ font-weight:bold; color:#fff;
+    text-shadow:-2px 0 #000, 2px 0 #000, 0 -2px #000, 0 2px #000, -1px -1px #000, 1px 1px #000, -1px 1px #000, 1px -1px #000; }
+  #hudRow #pPanel .bar > span::before { content:''; width:35px; height:35px; background:url(assets/ui/duel_hp_heart.png) center / contain no-repeat; } /* 69 of 192 */
+  #hudRow #pPanel .body::before { left:0; bottom:0; width:96px; height:96px; background-image:url(assets/ui/duel_hp_orb_ring.png); } /* this orb's own rim in place of duel_orb_ring */
+  #pPanel .body.shake { animation:orbShake .2s linear; }
+  @keyframes orbShake { 20% { translate:-4px 0; } 40% { translate:4px 0; } 60% { translate:-3px 0; } 80% { translate:2px 0; } }
+  #hudRow > #go { width:96px; height:96px; padding:0; border:none; border-radius:50%; border-image:none; font-size:0; color:#fff3dc;
+    background:url(assets/ui/duel_hourglass.png) center / 46% auto no-repeat, url(assets/ui/duel_turn_disc.png) center / contain no-repeat; }
+  #hudRow > #go.armed::after { filter:drop-shadow(0 0 2px #fff2c0) drop-shadow(0 0 5px #ffd76a) drop-shadow(0 0 10px #ffc23d) drop-shadow(0 0 18px rgba(255,180,40,.85)); } /* something picked (22-25.2, 2-1): thick and bright round the ring's edge, steady; on the ring, which would hide a glow under it */
+  #hudRow > #go::after { content:''; position:absolute; inset:-8px; background:url(assets/ui/duel_orb_ring.png) center / contain no-repeat; pointer-events:none; } /* the orb's ring */
+  #hudRow > #go kbd { display:none; } /* Enter still works; the button shows no words (22-9.4 changed by the 2026-12-13 decision) */
+  #hudRow > #go:hover:not(:disabled) { border-image:none; font-size:15px; background:url(assets/ui/duel_turn_disc_hover.png) center / contain no-repeat; } /* '턴 시작' in one small line in place of the hourglass */
+  /* Title (stage-screens.md 3): up from the first paint; a bar fills while the game is received, then the button takes its place */
+  #title { position:fixed; inset:0; z-index:40; display:none; background:#140e0b; color:#f3e6c8; } #title.on { display:grid; place-content:center; justify-items:center; gap:16px; }
+  #title .gname { font-size:56px; letter-spacing:2px; white-space:nowrap; } #title .tbody { min-height:48px; display:grid; align-content:center; justify-items:center; gap:16px; } #title [hidden] { display:none; }
+  #tLoad { width:320px; height:10px; border:2px solid #c9a14a; border-radius:8px; background:#2e2622; overflow:hidden; } #tLoad i { display:block; height:100%; width:0; background:#e9c46a; }
+  /* The three buttons in one row along the bottom (stage-screens v0.70 3; at 1920x1080 about 5~18%, 25~38%, 81~94% across, 3~12% up: an assumption) */
+  #tRow { position:absolute; left:0; right:0; bottom:3vh; height:9vh; } #tRow > * { position:absolute; top:0; } #tNew { left:5vw; width:13vw; } #tGoBox { left:25vw; width:13vw; } #tGo { width:100%; } #tCred { left:81vw; width:13vw; }
+  #tRow .mbtn { min-width:0; } #tGo.off { opacity:.4; cursor:default; }
+  #tContText { font-size:20px; }
+  :is(#tNewWin, #tContWin) { position:fixed; inset:0; display:grid; place-content:center; background:rgba(0,0,0,.55); } :is(#tNewWin, #tContWin) .box { min-width:360px; padding:22px 28px; display:grid; gap:14px; justify-items:center; border:3px solid transparent; border-image:url(assets/ui/duel_panel.png) 32 fill / 16px stretch; }
+  #tNewWin .tg { display:flex; align-items:center; gap:16px; font-size:20px; } #tLose { font-size:14px; color:#bfa77a; } #tNewWin .tb, #tContWin .tb { display:flex; gap:12px; } #tNewWin .tb .mbtn, #tContWin .tb .mbtn { min-width:110px; }
+  .tog { display:flex; align-items:center; gap:8px; padding:4px 10px; font-size:16px; color:#f3e6c8; background:none; border:2px solid #6b5a45; border-radius:14px; box-shadow:none; } .tog i { width:34px; height:18px; border-radius:9px; background:#3a2f28; position:relative; }
+  .tog i::after { content:''; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#8a7a66; transition:left .12s; } .tog.on i { background:#6c9e45; } .tog.on i::after { left:18px; background:#f3e6c8; } .tog.cursor { outline:2px solid #ffd76a; outline-offset:2px; }
+  #title #tClose { margin-top:16px; }
+  #title #tClose { min-width:0; padding:6px 16px; font-size:14px; } #tCredits { position:fixed; inset:0; display:grid; place-content:center; background:rgba(0,0,0,.55); }
+  #tCredits .box { min-width:360px; padding:20px 26px; border:3px solid transparent; border-image:url(assets/ui/duel_panel.png) 32 fill / 16px stretch; text-align:center; } #tCredits b { display:block; font-weight:normal; font-size:14px; color:#bfa77a; } #tCredits p { margin:6px 0 0; font-size:18px; line-height:1.5; } #tCredits span { font-size:14px; color:#bfa77a; }
+  .mbtn, .mbtn:hover:not(:disabled) { min-width:150px; padding:10px 22px; font-size:16px; color:#f3e6c8; background:none; box-shadow:none; border:3px solid transparent; border-radius:0; border-image:url(assets/ui/duel_chip.png) 12 fill / 6px stretch; }
+  .mbtn.red, .mbtn.red:hover:not(:disabled) { color:#fff3dc; border-image:url(assets/ui/duel_button.png) 20 fill / 10px stretch; } .mbtn.red:hover:not(:disabled) { border-image-source:url(assets/ui/duel_button_hover.png); }
+  :is(#title, #menu, #end) .mbtn.cursor { outline:2px solid #ffd76a; outline-offset:2px; scale:1; }
+  /* The pause menu, and the question before a new run (stage-screens.md 5) */
+  #menu { position:fixed; inset:0; z-index:41; display:none; place-items:center; background:rgba(10,7,5,.6); color:#f3e6c8; } #menu.on { display:grid; }
+  #menu .mboard { padding:24px 30px; text-align:center; font-size:16px; border:3px solid transparent; border-image:url(assets/ui/duel_panel.png) 32 fill / 16px stretch; background:rgba(34,24,19,.92) padding-box; }
+  #mSnd { display:flex; align-items:center; justify-content:space-between; }
+  #mSnd::after { content:""; width:32px; height:18px; border-radius:10px; background:radial-gradient(circle at 9px center, #fff3dc 6px, transparent 7px), #675951; }
+  #mSnd[aria-checked=true]::after { background:radial-gradient(circle at 23px center, #fff3dc 6px, transparent 7px), #467547; }
+  #menu .mlist { display:grid; gap:10px; min-width:210px; } #menu p { margin:0 0 18px; } #menu p + .mlist { display:flex; justify-content:center; }
+  /* First-duel hints (stage-screens.md 4): one line on a small dark board */
+  #hint { position:fixed; z-index:4; left:50%; bottom:6px; transform:translateX(-50%); display:none; padding:12px; font-size:14px; line-height:1.4; text-align:left; box-shadow:0 4px 12px rgba(0,0,0,.45); white-space:nowrap; color:#f3e6c8; background:#2e2622; border:2px solid #c9a14a; border-radius:8px; pointer-events:none; }
+  .dieBonus { position:fixed; z-index:5; color:#f4c22e; font-weight:bold; text-shadow:0 1px 2px #000; pointer-events:none; animation:dieBonus .6s ease-out forwards; } @keyframes dieBonus { from { opacity:1; transform:translateY(0); } to { opacity:0; transform:translateY(-20px); } }
+  .ri small.why { color:#f0705a; font-size:12px; margin-left:6px; } /* why a menu line can't be picked (22-40.7) */
+  .note { position:fixed; z-index:4; transform:translate(-50%, -100%); display:none; padding:12px; font-size:14px; line-height:1.4; box-shadow:0 4px 12px rgba(0,0,0,.45); white-space:nowrap; color:#f3e6c8; background:#2e2622; border:2px solid #c9a14a; border-radius:8px; pointer-events:none; } .note.on { display:block; } body.inRoom .note { display:none; } /* first pickup, first corridor (stage-screens v0.59 4.1) */
+  #hint.on { display:block; } body.inRoom #hint { display:none; } #hint .coin { vertical-align:-3px; }
+  #hint.pick { bottom:124px; } #hint.go { left:calc(50% + 350px); bottom:130px; }
+  /* The key alone, outside the window's lower right corner (stage-screens.md 4.1-1) */
+  #hint kbd { position:absolute; left:calc(100% + 10px); bottom:0; background:rgba(20,14,10,.8); color:#f3e6c8; border:1px solid #bfa77a; border-radius:4px; padding:2px 8px; font:inherit; } #hint kbd i, #hint .one { position:relative; top:.15em; font-style:normal; }
+  #hint .ht { display:block; margin-bottom:6px; padding-bottom:1px; border-bottom:1px solid rgba(243,230,200,.18); color:#e9c46a; font-size:16px; } /* this font sits high in its line: 8px to the eye both over and under the rule */
+  #hint .steps { display:grid; } #hint .steps > div { grid-area:1/1; } #hint .steps > :not(.now) { visibility:hidden; height:0; overflow:hidden; } /* both steps laid over each other: one width, each its own height */
+  #spot { position:fixed; inset:0; z-index:4; display:none; background:rgba(0,0,0,.62); pointer-events:none; } #spot.on { display:block; } body:has(#spot.on) :is(#hint, .note) { z-index:5; } body:has(#spot.on) :is(#tip, #tipTerms) { display:none; } /* a hint's dark, what it names cut out (stage-screens v0.61 4.1-0) */
+  .note kbd { position:absolute; left:calc(100% + 10px); bottom:0; background:rgba(20,14,10,.8); color:#f3e6c8; border:1px solid #bfa77a; border-radius:4px; padding:2px 8px; font:inherit; } .note kbd i { font-style:normal; }
+  #qteDim { position:fixed; inset:0; z-index:4; display:none; background:rgba(0,0,0,.62); pointer-events:none; } #qteDim.on { display:block; } body:has(#qteDim.on) :is(#qte, #hint) { z-index:5; } /* the first QTE: only the ring, its window and the result stay bright (stage-screens.md 4.1-4) */
+  #hint.qte { bottom:auto; transform:none; } #hint.qte::before { content:''; position:absolute; left:-9px; top:50%; margin-top:-8px; border:8px solid transparent; border-left:0; border-right-color:#c9a14a; } #hint .lmb { position:absolute; left:calc(100% + 10px); bottom:0; line-height:0; } #hint .lmb img { width:26px; height:34px; }
+  #hint .sent { font-size:17px; } #hint .sent u { text-decoration:none; font-weight:bold; } #hint .sent small, #hint small.sub { display:block; margin-top:4px; font-size:15px; color:rgba(243,230,200,.75); } #hint .sent .ic, #hint small.sub .ic { width:20px; height:20px; vertical-align:-4px; margin:0 2px; } #hint .sent .g { color:#6cc055; } #hint .sent .y { color:#f4c22e; } #hint .sent .l { color:#d9bf8a; }
+  #qteRes { position:absolute; left:50%; bottom:100%; transform:translateX(-50%); font-size:34px; white-space:nowrap; -webkit-text-stroke:6px #3a2114; paint-order:stroke fill; }
+  #hint .hr { display:grid; grid-template-columns:auto auto; justify-content:start; gap:1.4em 14px; } #hint .hr b { color:rgba(243,230,200,.6); font-weight:normal; } #hint .hr u { text-decoration:none; margin-right:8px; } #hint .w { color:#7fc97a; } #hint .l { color:#f0705a; }
+  /* Collecting after a won duel (stage-screens.md 1) */
+  #loot, #lootTag { display:none; } body.looting #loot { display:block; color:#f3e6c8; } #lootTag.on { display:block; transform:translate(-50%, -100%); }
+  body.looting :is(#order, #dock, #go, #ePanel, #ports, #keys, #pInfo, .die, .acticon) { visibility:hidden !important; }
+  #lRing { position:fixed; z-index:2; left:50%; top:16px; width:72px; height:72px; margin-left:-36px; border-radius:50%; --c:#e9c46a; background:conic-gradient(rgba(0,0,0,.55) calc((1 - var(--f, 1)) * 100%), var(--c) 0); box-shadow:0 0 0 3px #17110d; }
+  #lRing b { position:absolute; inset:9px; border-radius:50%; background:#221813; display:grid; place-items:center; font-size:24px; color:var(--c); } #lRing.warn { --c:#e8604a; } #lRing.still, body.paused #lRing { --c:#8d8074; }
+  #lGold { position:fixed; z-index:2; transform:translateY(-100%); font-size:22px; color:var(--hide2); text-shadow:var(--outline); } /* as the cell's gold, right of the orb, its bottom on the orb's (stage-screens 1-2, room-screen 2.2) */
+  #lItems { position:fixed; z-index:2; left:50%; bottom:14px; transform:translateX(-50%); display:flex; align-items:center; gap:8px; padding:10px 14px; border:3px solid transparent; border-image:url(assets/ui/duel_panel_plain.png) 32 fill / 16px stretch; background:rgba(34,24,19,.92) padding-box; }
+  #lItems .slot { position:relative; width:48px; height:48px; padding:0; border:3px solid transparent; border-radius:0; border-image:url(assets/ui/duel_slot.png) 20 fill / 8px stretch; background:none; box-shadow:none; display:grid; place-items:center; } #lItems .slot img { width:34px; height:34px; object-fit:contain; }
+  #lItems .slot.no { border-image-source:url(assets/ui/duel_slot_empty.png); } #lItems .slot:is(.on, .cursor) { border-image-source:url(assets/ui/duel_slot_on.png); } #lItems.swap .slot[data-i]:hover { border-image-source:url(assets/ui/duel_slot_on.png); }
+  #lItems .wgap { width:48px; } /* one slot's gap between the worn weapons and the item slots (stage-screens v0.42 1-2) */
+  #lItems .slot.got { animation:lootGot .5s; } @keyframes lootGot { 30% { filter:brightness(2) drop-shadow(0 0 8px #ffd76a); } }
+  #lItems .arrow { font-size:24px; color:#e9c46a; padding:0 6px; } #loot kbd { background:rgba(0,0,0,.45); color:#f3e6c8; border:1px solid #bfa77a; border-radius:4px; padding:1px 6px; font:inherit; } #lItems .slot kbd { position:absolute; left:-4px; top:-7px; }
+  #lDoor i { pointer-events:none; } /* the arrows alone, one toward each door (1-5.6); a press goes through to the floor and its coins */
+  #lOut { position:fixed; z-index:2; bottom:27px; height:48px; min-width:0 !important; padding:0 18px !important; white-space:nowrap; } #lOut:disabled { opacity:.4; } /* level with the cells and as tall (1-5.4) */
+  :is(#lDoor, #hDoor) i { filter:drop-shadow(0 0 1px #17110d) drop-shadow(0 0 2px #17110d) drop-shadow(0 0 2px #17110d); } /* gold on the lit doorway */
+  #loot #lDoor i { position:fixed; z-index:2; margin:0; border-width:24px 9px 0; transform:translate(-50%, -50%) rotate(var(--a, 0rad)); } /* longer than wide, so its tip reads at a slant too */
+  body:not(.prepping) #hDoor, #hDoor[hidden] { display:none !important; }
+  #hDoor { position:fixed; z-index:2; display:flex; justify-content:center; align-items:flex-start; padding:0; border:none; background:none; box-shadow:none; } /* the whole opening (2.9-1) */
+  #hDoor .look { position:static; display:inline-block; visibility:hidden; font-size:16px; } :is(#hDoor:hover, body.tabheld #hDoor) .look { visibility:visible; }
+  #hDoor kbd { background:rgba(0,0,0,.45); color:#f3e6c8; border:1px solid #bfa77a; border-radius:4px; padding:1px 6px; font:inherit; } :is(#lDoor, #hDoor) i { display:block; margin:4px auto 0; width:0; border:11px solid transparent; border-top:14px solid #ffd76a; border-bottom:none; }
+  #loot.ending :is(#lRing, #lGold) { display:none; } #loot.ending #lItems { visibility:hidden; } /* its place still sets the button's */
+  .lfly { position:fixed; z-index:5; left:0; top:0; pointer-events:none; } img.lfly { width:34px; height:34px; object-fit:contain; }
+  body.prepping #dock { justify-content:center; }
+  body.prepping :is(#order, #go, #ePanel, #ports, #keys, #picked, .die, .acticon) { visibility:hidden !important; } /* before a duel (stage-screens.md 2) */
+  #fade { position:fixed; inset:0; z-index:38; background:#000; opacity:0; pointer-events:none; } #fade.on { opacity:1; pointer-events:auto; }
+  body.loading { cursor:progress; } body.loading :is(#scene, #room, #rPop) { pointer-events:none; } /* 결투 시작 waits for its arena (main.js waitPit) */
+  body:is(.inRoom, .looting) #hudRow > :is(#dock, #go) { display:none; } /* the room and the collection show only the orb */
+
+  /* The room's boards in the duel's dark and gold frames (user decision 2026-12-13): places, sizes and behaviour stay. */
+  #rBody, #rPop, body.inRoom #tip.hint { background:transparent; box-shadow:none; border-color:transparent; border-style:solid; border-image:url(assets/ui/duel_panel.png) 32 fill / 16px stretch; color:#f3e6c8; }
+  #room { --dim:#bfa77a; }
+  body.inRoom #tip.hint .meta { color:#bfa77a; }
+  .rcell { color:#f3e6c8; background:transparent; box-shadow:none; border-color:transparent; border-image:url(assets/ui/duel_slot.png) 14 fill / 7px stretch; }
+  body.kbcur .rcell.cur, .rcell.on { border-image:url(assets/ui/duel_slot_on.png) 14 fill / 7px stretch; }
+  .rcell.poor, .rcell.empty { background:rgba(14,9,7,.55); border-image:url(assets/ui/duel_slot_empty.png) 14 / 7px stretch; }
+  .rcell.rgo { background:transparent; border-image:url(assets/ui/duel_button.png) 20 fill / 10px stretch; color:#fff3dc; }
+  .rcell.rgo:hover { border-image:url(assets/ui/duel_button_hover.png) 20 fill / 10px stretch; }
+  .rrow.store { background:rgba(0,0,0,.25); }
+  .rcell:hover:not(:disabled) { background:transparent; border-image:url(assets/ui/duel_slot_on.png) 14 fill / 7px stretch; } /* pointed at: the ground stays dark, the rim lights (2026-12-13) */
+  .rcell.poor:hover:not(:disabled), .rcell.empty:hover:not(:disabled) { background:rgba(14,9,7,.55); border-image:url(assets/ui/duel_slot_on.png) 14 / 7px stretch; }
+  #rMenu button, .rtabs span[data-t], #rKeys span.keycell, #room span.keycell.rtag, #rGold, #lGold, .look { color:#f3e6c8; background:transparent; box-shadow:none; border-color:transparent; border-style:solid; border-image:url(assets/ui/duel_chip.png) 12 fill / 6px stretch; }
+  #rMenu button.on, .rtabs span.on { color:#f4c22e; background:transparent; } /* the open tab in gold letters */
+  :is(#rGold, #lGold) { border-width:3px; padding:1px 10px; font-size:18px; text-shadow:none; }
+  #rClose { color:#fff3dc; background:transparent; border-color:transparent; border-image:url(assets/ui/duel_button.png) 20 fill / 10px stretch; }
+  #rClose:hover { border-image:url(assets/ui/duel_button_hover.png) 20 fill / 10px stretch; }
+  #rMenu button kbd, #rKeys .keycell kbd, #room .rtag kbd, .rgo kbd { background:rgba(0,0,0,.45); color:#f3e6c8; }
+  /* Fewer words (room-screen 10-7, 2026-12-13): icons and keys in place of names. */
+  #rMenu button img, .rtag img { width:20px; height:20px; object-fit:contain; vertical-align:middle; margin-right:4px; }
+  .rtabs span[data-t] { font-size:18px; }
+  .rtabs span[data-t]:not(.on) { opacity:.5; } /* the build tabs have no words: the open one is the bright one; the menu tabs keep their gold name */
+  .rtag .nm { font-weight:normal; margin-right:4px; }
+  .rcell img.ric { width:34px; height:34px; object-fit:contain; }
+  /* One look for every board and button (visual-unity.md, approved 2026-12-16): last, so it wins. Dark boards with gold lines, text in 12, 14, 16, 20 and 46. */
+  :root { --board:#2e2622; --cream:#f3e6c8; --line:#c9a14a; --lit:#e9c46a; --mute:#bfa77a; }
+  #end, #room, #tip, #tipTerms, #rPop, #settings { --good:#7fc97a; --bad:#f0705a; --dim:var(--mute); } /* on a dark ground */
+  /* Big windows (1) */
+  #end .box, #settings .sbox, #rBody:not(.rshop) { border:3px solid transparent; border-image:url(assets/ui/duel_panel.png) 32 fill / 16px stretch; border-radius:0; background:rgba(34,24,19,.92) padding-box; box-shadow:none; color:var(--cream); }
+  /* The bracket (room-screen 13): the whole screen, px at 1920x1080 as in the loadout. The four places and the button never move. */
+  #room.brk #rPanel { inset:0; transform:none; } #room.brk #rKeys, #room.brk #rGold, body:has(#room.on.brk) #pPanel { display:none; }
+  #rBody.rbk { flex:1; padding:0; border:0; border-image:none; overflow:hidden; }
+  .rbracket { --ui:var(--u1); position:absolute; left:50%; top:50%; width:1920px; height:1080px; transform:translate(-50%,-50%); text-align:center; }
+  /* The bracket as the wall's (room-screen v0.83 13-1, UX 설계's bracket-board.js): one paper sheet nearly the whole screen, four portrait cards in it, the button under them. */
+  #rBody.rbk { background:radial-gradient(ellipse 1150px 760px at 50% 44%, rgba(24,12,9,.72), rgba(8,5,5,.96)); }
+  .bsheet { position:absolute; left:50%; top:60px; width:1680px; height:960px; margin-left:-810px; color:#2b1a10; }
+  .bpaper { position:absolute; inset:0; filter:drop-shadow(0 14px 18px rgba(0,0,0,.65)); background:url(assets/ui/bracket_sheet.png) center / 100% 100% no-repeat; } /* 13-1: the sheet picture carries its own torn edge and nails */
+  .brow { position:absolute; left:0; right:0; top:205px; display:flex; justify-content:center; gap:46px; }
+  .rb { position:relative; width:350px; height:470px; box-sizing:border-box; background:url(assets/ui/bracket_card.png) center / 100% 100% no-repeat; }
+  .rb .btab { position:absolute; left:50%; z-index:1; transform:translateX(-50%); top:-20px; width:150px; height:35px; display:flex; align-items:center; justify-content:center; font-size:28px; line-height:1.2; color:#fff4dc; letter-spacing:.08em; background:#e0683c url(assets/ui/bracket_band.png) center / 100% 100%; background-blend-mode:multiply; } /* the grey band takes the rank colour */
+  .rb.g-large .btab { background-color:#4fb3ac; } .rb.g-boss .btab { background-color:#ffc23a; color:#2b1a10; }
+  .rb .pic { position:absolute; left:20px; right:20px; top:20px; height:330px; overflow:hidden; border-radius:10px; background:radial-gradient(ellipse at 50% 45%, #d9b67a, #b58a50); } .rb .art { position:absolute; background-repeat:no-repeat; }
+  .rb .nm { position:absolute; left:0; right:0; top:362px; font-size:48px; line-height:1.25; }
+  .rb.wait { filter:brightness(.5) saturate(.7); } .rb.won::before { content:''; position:absolute; inset:0; z-index:2; background:rgba(8,5,4,.66); pointer-events:none; } /* darken under the slash, not the slash */
+  .rb.won::after { content:''; position:absolute; left:10px; top:20px; z-index:3; width:330px; height:330px; background:url(assets/ui/bracket_slash.png) center / 100% 100% no-repeat; pointer-events:none; }
+  .rb.next { transform:translateY(-8px) scale(1.04); z-index:1; }
+  .rwarn { position:absolute; left:0; right:0; top:770px; font-size:28px; line-height:1.2; color:var(--bad); text-shadow:var(--outline); }
+  /* '결투 시작' under the cards, 73 above and below, between the cards and the sheet picture's end (y 967) at 1920x1080 (13-1.7) */
+  .rbracket .rcell.rgo { position:absolute; left:calc(50% + 30px); top:804px; width:420px; height:84px; margin:0 0 0 -210px; padding:0; border:0; border-image:none; border-radius:0; box-sizing:border-box;
+    background:url(assets/ui/bracket_button.png) center / 100% 100% no-repeat; box-shadow:none; outline:none; }
+  .rbracket .rcell.rgo:is(:hover, .cur) { background:url(assets/ui/bracket_button.png) center / 100% 100% no-repeat; border-image:none; filter:brightness(1.15); transform:translateY(-2px); }
+  .rbracket .rcell.rgo .nm { font-size:38px; color:#fff4dc; letter-spacing:.1em; -webkit-text-stroke:5px #2b1a10; paint-order:stroke fill; } .rbracket .rgo kbd { display:none; }
+  /* The loadout window (room-screen 12): px here are at 1920x1080, so --ui is the plain screen ratio inside. Left: what goes to the duel; right: what is left. */
+  #rBody.rload { padding:0; min-width:0; background:none; border:0; border-image:none; }
+  /* The whole screen, after Cult of the Lamb's inventory (room-screen 12-6): the figure's half a 72% dark panel the cell shows through, the storage half black; no frames, each group named by a faint italic word. */
+  #room.open #rPanel:has(.lb) { inset:0; transform:none; } body:has(#room.open .lb) :is(#rGold, #pPanel) { display:none; } body:has(#room.open .lb) #rExit { z-index:5; } body:has(#room.open .lb) #rDim { background:none; }
+  .lb { --ui:var(--u1); width:100vw; height:100vh; box-sizing:border-box; padding:70px 90px 80px 120px; display:grid; grid-template-columns:calc(50vw - 170px) 1fr; gap:225px; background:linear-gradient(90deg, rgba(8,5,5,.72) 0 50%, transparent 50%); } /* three areas at any width (12-6.1): the flag x 0..100, the figure's groups centred in 120..middle-50, the storage from middle+175, 55 past the ink band (12-6.2-1) */
+  /* The edge (12-6.1, 12-6.8): a band from middle-110 to middle+120 where the black ends in round ink lobes and drops (--ink, made in main.js),
+     crisp, and the cell seen through the band turns grey from its left end. Neither goes past the band. */
+  .lb::before { content:''; position:fixed; top:0; bottom:0; right:0; width:calc(50% + 110px); background:#080505;
+    -webkit-mask:var(--ink) left top / 230px 100% no-repeat, linear-gradient(#000,#000) 222px 0 / 100% 100% no-repeat; mask:var(--ink) left top / 230px 100% no-repeat, linear-gradient(#000,#000) 222px 0 / 100% 100% no-repeat; }
+  .lb::after { content:''; position:fixed; top:0; bottom:0; left:calc(50% - 110px); width:230px; pointer-events:none; -webkit-backdrop-filter:grayscale(.9); backdrop-filter:grayscale(.9);
+    -webkit-mask:linear-gradient(90deg, transparent, #000 40%); mask:linear-gradient(90deg, transparent, #000 40%); }
+  .lb > .lwin:last-child { padding-top:40px; } /* the storage groups 40 lower (12-6.8) */
+  .lwin { position:relative; min-height:0; display:flex; flex-direction:column; gap:26px; } .use { justify-content:center; }
+  .lbox { box-sizing:border-box; } .use .lbox:has(.litems) { margin-top:40px; } /* 40 more between gear and items (12-6.7) */
+  .lhd { height:40px; line-height:40px; font-size:30px; font-style:italic; color:rgba(243,230,200,.5); } .use .lhd { text-align:center; }
+  .have .lbox:last-child { flex:1; min-height:0; display:flex; flex-direction:column; } .lin { padding:6px 0 0; display:flex; gap:12px; } .lspare { flex:1; min-height:0; overflow-y:auto; align-items:flex-start; }
+  .lb .col { display:flex; flex-direction:column; gap:12px; justify-content:center; order:-1; } .lb .gt { order:1; } .lrow { flex:1; display:flex; gap:12px; justify-content:center; }
+  .lb .lgear { position:relative; justify-content:center; gap:70px; } .lb .fig { flex:0 0 330px; position:relative; height:384px; } .lb .rfig { position:absolute; width:540px; height:540px; left:50%; bottom:104px; margin-left:-270px; transform:scale(.96); transform-origin:50% 100%; pointer-events:none; }
+  /* The stats under the feet (12-6.6): coloured stat icon over its number, no names; the figure stands above the row. */
+  .lstat { position:absolute; left:50%; bottom:4px; transform:translateX(-50%); z-index:2; display:flex; gap:10px; color:#f3e6c8; } .lstat span { display:flex; flex-direction:column; align-items:center; gap:2px; } .lstat img { width:46px; height:46px; } .lstat b { font-size:24px; line-height:1; text-shadow:0 2px 3px #000; }
+  .lb .grid { display:grid; grid-template-columns:repeat(auto-fill, 100px); gap:12px; justify-content:start; flex:1; } /* 7 to a row across the right half (12-6.8) */
+  .lb .rcell { box-sizing:border-box; width:100px; height:100px; flex:none; border-radius:0; }
+  .lb .rcell > img { width:88px; height:88px; object-fit:contain; } .lb .rcell > img:is(.rpic, .ghost) { width:80px; height:80px; } .lb .rcell > img.rwpn { transform:translate(var(--tx, 0), var(--ty, 0)) rotate(45deg) scale(var(--s, 1.2)); } /* a duel drawing stands upright: tilted it points like the shop sword */
+  .lacts .rcell > img, .lspare .rcell > img { width:100%; height:100%; } /* the icon fills the cell (room-screen 15-5) */ .lb .ghost { filter:grayscale(1) brightness(1.6); opacity:.22; }
+  .lb .no { left:9px; top:5px; font-size:20px; } .lb .src { right:5px; bottom:5px; } .lb .src img { width:28px; height:28px; object-fit:contain; } .lb .new { right:4px; top:4px; width:14px; height:14px; }
+  /* A square's colour is the thing's kind, in storage too (12-2); an empty one the same, darker. */
+  .lb .rcell:is(.weapon, .trinket, .item) { border-image-source:url(assets/ui/duel_slot_empty.png); border-image-slice:14; }
+  .lb .rcell.weapon { background:#6b2a23 !important; } .lb .rcell.trinket { background:#4d3769 !important; } .lb .rcell.item { background:#22564f !important; }
+  .lb .rcell.empty.weapon { background:#3d1c18 !important; } .lb .rcell.empty.trinket { background:#2e223f !important; } .lb .rcell.empty.item { background:#17342f !important; }
+  .lb :is(.lstore, .lspare) .rcell.rcell { border:0 !important; border-image:none !important; background:rgba(255,255,255,.04) !important; } .lb .lstore .rcell.held { outline:2px solid #d8483a; outline-offset:-2px; }
+  .lb .lstore .rcell.rcell.weapon:not(.empty) { background:#6b2a23 !important; } .lb .lstore .rcell.rcell.trinket:not(.empty) { background:#4d3769 !important; } .lb .lstore .rcell.rcell.item:not(.empty) { background:#22564f !important; } /* a filled storage cell takes its kind colour, no frame (12-2.5, 12-6.8) */ /* plain dark squares, a thin red edge on the one picked up (12-2.5) */
+  .lb .rcell:is(:hover, .hot, .to), body.kbcur .lb .rcell.cur { outline:3px solid #ffd76a; outline-offset:-2px; } .lb .rcell.to { box-shadow:0 0 18px 4px rgba(255,215,106,.65); } /* .to: where a press puts it (12-4.1) */
+  #end, #settings { background:rgba(0,0,0,.4); }
+  #end .box { padding:20px 32px 22px; } #endNote { font-size:14px; line-height:1.6; }
+  /* Small boards (1): what a thing is, the terms, the lists over a cell */
+  #tipTerms { padding:0; background:none; border:0; box-shadow:none; }
+  #tip:not(.hint), #rPop { background:var(--board); border:2px solid var(--line); border-image:none; border-radius:8px; box-shadow:0 4px 12px rgba(0,0,0,.45); color:var(--cream); }
+  #tip:not(.hint) { font-size:14px; } #tip :is(.meta, small), body.inRoom #tip .meta { color:var(--mute); }
+  /* Cells to choose from (2): the reward cards too */
+  .ecard:hover:not(:disabled) { color:var(--cream); background:url(assets/ui/reward_card.png) 0 0 / 100% 100%; }
+  #endSkip:is(:hover, .cursor), .ecard:is(:hover, .cursor):not(:disabled) { outline:none; scale:none; } /* they never move under the board (22-20) */
+  .ecard.cursor:not(:disabled) { background-image:url(assets/ui/reward_card_hl.png); } /* the lit frame, no gold rim */
+  /* Buttons (3): the one that goes on is red, the rest dark chips */
+  /* How the run ended (stage-screens.md 6): first the fallen player alone with the hp orb, then the result window */
+  body.losing :is(#order, #dock, #go, #ePanel, #ports, #keys, #pInfo, #pPanel, #floaters, .die, .acticon) { visibility:hidden !important; } /* the orb too (6.1) */
+  body.prepCam #pPanel { visibility:hidden !important; } /* the foe's close-up hides the orb (2.10) */
+  #endRes { display:grid; gap:14px; min-width:440px; } #endRes[hidden] { display:none; } #end .box:has(#endRes:not([hidden])) .big { line-height:1; margin-bottom:14px; }
+  #endRes > div { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px; font-size:16px; } #endRes hr { width:100%; border:0; border-top:1px solid var(--line); opacity:.5; margin:2px 0; }
+  #endRes .foe { cursor:default; } #endRes .who { text-align:left; } #endRes .meta { color:var(--mute); font-size:14px; }
+  #endRes .rcell { width:48px; height:48px; padding:0; cursor:default; } #endRes .rcell img:is(.rpic, .rwpn) { width:36px; height:36px; object-fit:contain; } #endRes .rcell img.rwpn { transform:translate(var(--tx, 0), var(--ty, 0)) rotate(45deg) scale(var(--s, 1.2)); }
+  #endRes > .acts { max-width:440px; margin:0 auto; } #endRes > .stats { gap:18px; } #endRes .stats span { display:flex; align-items:center; gap:4px; } #endRes .stats img { width:26px; height:26px; } #endRes > .btns { margin-top:6px; }
+  #reroll .keychip, .rshop .sl .sbtn, #tip.hint { color:var(--cream); background:transparent; box-shadow:none; border:3px solid transparent; border-radius:0; border-image:url(assets/ui/duel_chip.png) 12 fill / 6px stretch; }
+  #reroll .keychip:hover:not(:disabled) { color:var(--lit); background:transparent; }
+  #endSkip .coin { width:29px; height:29px; margin-right:2px; vertical-align:-3px; } #endSkip, #endSkip:hover:not(:disabled) { margin-top:50px; padding:10px 26px; font-size:36px; color:#dcc9a0; background:#241b16; border:1px solid #6d5630; border-radius:6px; box-shadow:none; } #endSkip.cursor:not(:disabled) { color:var(--lit); border-color:#ffd76a; }
+  /* Reroll or not (3.3, duel-screen 22-35): on a board like the hotbar's, the resources on its upper edge (the gem to spend dashed), the cost on the button's lower edge */
+  #reroll { bottom:12px; padding:24px 16px 10px; border:3px solid transparent; border-image:url(assets/ui/duel_panel_plain.png) 32 fill / 16px stretch; background:rgba(34,24,19,.92) padding-box; }
+  #reroll kbd { background:rgba(0,0,0,.45); color:var(--cream); font-size:16px; }
+  #reroll #reYes, #reroll #reYes:hover { position:relative; color:#fff3dc; border-image:url(assets/ui/duel_button.png) 20 fill / 10px stretch; } #reroll #reYes:hover { border-image-source:url(assets/ui/duel_button_hover.png); }
+  #reroll #reAp { position:absolute; left:0; right:0; bottom:-8px; justify-content:center; gap:0; } #reroll #reAp .gem { width:9px; height:9px; border-width:1.5px; margin:0; }
+  body:has(#reroll.on) #hudRow { z-index:4; } body:has(#reroll.on) #pAp { visibility:visible; }
+  .gem.plan, .coin.plan { background:rgba(243,230,200,.25); border-color:var(--lit); } .coin.off, .gem.off { background:rgba(0,0,0,.45); border-color:#6b5a45; } /* to be spent: an empty gold dashed one; spent: a dark hole */
+  /* The cursor and what is going on now (4.1) */
+  :is(body.kbcur .cursor, .cursor:hover), :focus-visible { outline-color:var(--lit); }
+  .orow.cur { background:rgba(233,196,106,.28); box-shadow:0 0 0 2px var(--lit); } .orow.cur em { color:var(--cream); }
+  #rMenu button.on, .rtabs span.on { color:var(--lit); }
+  /* Small parts */
+  .rgrade { background:transparent; color:var(--lit); border:3px solid transparent; border-radius:0; border-image:url(assets/ui/duel_chip.png) 12 fill / 6px stretch; font-size:14px; }
+  #ePanel .bar { background:#140d09; border:2px solid var(--line); border-radius:6px; } #ePanel .bar > span { line-height:18px; } #ePanel .name { font-size:20px; }
+  .die .pair, .die .near { background:var(--board); color:var(--cream); border-color:var(--line); } .die .near svg { fill:var(--cream); }
+  #rExit { font-size:16px; color:var(--cream); border-color:var(--line); } #rExit:hover { color:var(--lit); }
+  .keycell kbd { font-size:13px; } #turnInfo, #rGold, #lGold, .rcell.rgo .nm { font-size:16px; }
+  .rshop .rcell .pr { font-size:20px; }
+  /* The log: dark, and with it open the window still fits (the log alone gives way and scrolls) */
+  #settings .sbox { max-height:calc(100vh - 24px); } #settings .sbox > * { flex-shrink:0; } #settings #logBody:not(.folded) { flex:0 1 auto; min-height:60px; }
+  #settings #logBody { background:rgba(0,0,0,.35); border:1px solid var(--line); color:var(--cream); font:13px/1.5 "Jua","Malgun Gothic",sans-serif; scrollbar-color:var(--line) transparent; }
+  #logBody div { border-bottom:1px solid rgba(201,161,74,.2); } #logBody b { color:#f0705a; }
+  #logBody .t { font:14px/1.6 "Jua","Malgun Gothic",sans-serif; background:transparent; color:var(--lit); border-radius:0; padding:0; }
+  #settings .tag { color:var(--mute); } #settings hr { border-top-color:var(--line); }
+  /* A clash's icons and dice by their middles, on one line (duel-screen 22-33; the places are main.js's) */
+  #iconP, #iconE { border:3px solid #1d3a66; border-radius:6px; } #iconE { border-color:#5a1810; } /* whose icon: its portrait's own ground colour, mine blue, the foe's red (22-33.10, 3px a test value) */
+  .acticon { transform:translate(-50%,-50%); } body:has(.die.on) .acticon { z-index:3; } /* in a clash over the enemy's board, as the dice are (22-33.8) */
+  .die { transform:translate(-50%,-50%); transform-origin:50% 50%; } .die.win { transform:translate(-50%,-50%) scale(1.3); }
+  .die .face { width:54px; height:60px; font-size:28px; }
+</style>
+</head>
+<body class="public">
+<div id="title" class="on"><div class="gname">KAISER COLOSSEUM</div><div class="tbody">
+  <div id="tLoad"><i></i></div><div id="tFail" hidden>받지 못했습니다</div><button id="tRetry" class="mbtn red" hidden>다시 시도</button>
+</div><div id="tRow" hidden><button id="tNew" class="mbtn red">새 게임</button><div id="tGoBox"><button id="tGo" class="mbtn">이어하기</button></div><button id="tCred" class="mbtn">크레딧</button></div>
+<div id="tContWin" hidden><div class="box"><div id="tContText"></div><div class="tb"><button id="tCCancel" class="mbtn">취소</button><button id="tCGo" class="mbtn red">이어하기</button></div></div></div>
+<div id="tNewWin" hidden><div class="box"><div class="tg"><span>튜토리얼</span><button id="tTut" class="tog on"><i></i><b>켜짐</b></button></div><div id="tLose">현재 진행 상황이 사라집니다</div><div class="tb"><button id="tCancel" class="mbtn">취소</button><button id="tStart" class="mbtn red">시작</button></div></div></div><div id="tCredits" hidden><div class="box"><b>효과음</b><p>Designed by Bluezone Corporation<br><span>www.bluezone-corporation.com</span></p><button id="tClose" class="mbtn">닫기</button></div></div></div>
+<div id="qteDim"></div>
+<div id="hint"></div>
+<div id="spot"></div><div id="floorHint" class="note">바닥의 물건은 줍기로 주울 수 있습니다.</div><div id="hallHint" class="note">입장하기 전에 강화를 써 둘 수 있습니다.</div>
+<div id="loot">
+  <div id="lRing"><b></b></div><div id="lGold"><i class="coin"></i> <span></span></div><div id="lItems"></div>
+  <div id="lDoor"><i></i><i></i></div><button id="lOut" class="mbtn red" tabindex="-1">나가기</button>
+</div>
+<button id="hDoor" tabindex="-1" hidden><div><span class="look">입장</span><i></i></div></button>
+<div id="lootTag" class="look"></div><div id="fade"></div>
+<div id="menu"></div>
+<div id="scene"></div>
+<div id="floaters"></div>
+<img id="iconP" class="acticon" alt=""><img id="iconE" class="acticon" alt="">
+
+<div id="order" class="panel">
+  <div id="turnInfo"></div>
+  <div id="orderRows"></div>
+  <div id="orderDef"></div>
+</div>
+
+<!-- The bottom row (2026-12-13 user decision): the hp orb, the hotbar board and the round start button side by side, centred -->
+<div id="hudRow">
+<!-- 22-11: the hp orb on the left -->
+<div id="pPanel" class="panel fighter">
+  <div class="body">
+    <div class="bar"><i id="pHpBar"></i><span id="pHp"></span></div>
+    <div class="chips" id="pInfo"></div>
+  </div>
+</div>
+<!-- Bottom dock (duel-screen.md v0.54 18): the resource line over the hotbar -->
+<div id="dock">
+  <div id="picked"></div>
+  <div id="dockMid">
+    <div class="ap" id="pAp"></div>
+    <div id="bar"></div>
+  </div>
+</div>
+<button id="go" class="primary" disabled>턴 시작</button>
+</div>
+
+<!-- Two portraits at the top centre (22-12): me on the left, the enemy on the right; a thin hp bar under each, no numbers -->
+<div id="ports">
+  <button class="port" id="portP"><i></i></button>
+  <button class="port" id="portE"><i></i></button>
+</div>
+<div id="ePanel" class="panel fighter">
+  <div class="name" id="eName">적</div>
+  <div class="body">
+    <div class="bar"><i id="eHpBar"></i><span id="eHp"></span></div>
+    <div class="chips" id="eInfo"></div>
+  </div>
+</div>
+
+<div id="tip" class="panel"></div><div id="tipTerms" class="panel"></div>
+
+
+<div id="settings"><div class="sbox"><b>설정</b>
+  <button id="sndBtn" title="M으로도 켜고 끈다">소리<span class="v">‹ 켜짐 ›</span></button>
+  <button id="modeBtn" title="적 행동 공개 방식">공개 방식<span class="v">‹ A ›</span></button>
+  <button id="logBtn" aria-expanded="false">기록<span class="v">›</span></button>
+  <div id="logBody" class="folded"></div>
+  <hr>
+  <small class="tag">시험용</small>
+  <button id="buffDemo" title="시험용: 거리 4m, 특수 코스트 2를 채운 새 결투 (집중을 바로 써 보기)">버프 예시<span class="v">›</span></button>
+  <button id="restart" title="새 런: 1섹션의 방부터, 골드·장비·체력 처음대로">처음부터<span class="v">›</span></button>
+</div></div>
+<div id="keys">
+  <div>
+    <button id="kOk" class="keycell"><kbd>Space</kbd><span id="okWord">열기</span></button>
+    <button id="kGo" class="keycell"><kbd>Enter</kbd>턴 시작</button>
+    <button id="clear" class="keycell" aria-label="다시 고르기" data-hint="다시 고르기"><kbd>Backspace</kbd><img src="assets/icons/undo.png" alt=""></button>
+    <button id="undo1" class="keycell"><span class="mouse" title="마우스 오른쪽 버튼"></span>취소</button>
+    <span id="kRe" class="keycell"><kbd>R</kbd>다시 굴리기</span>
+    <span id="kPass" class="keycell"><kbd>Space</kbd>넘어가기</span>
+    <span id="kLook" class="keycell"><kbd>Tab</kbd>살펴보기</span>
+  </div>
+</div>
+
+<div id="dieP" class="die"><i class="near"><svg viewBox="0 0 24 24"><circle cx="8" cy="6" r="3"/><path d="M4 22v-8a4 4 0 0 1 8 0v8z"/><circle cx="16" cy="6" r="3"/><path d="M12 22v-8a4 4 0 0 1 8 0v8z"/></svg></i><div class="pair"></div><div class="face">?</div></div>
+<div id="dieE" class="die"><i class="near"><svg viewBox="0 0 24 24"><circle cx="8" cy="6" r="3"/><path d="M4 22v-8a4 4 0 0 1 8 0v8z"/><circle cx="16" cy="6" r="3"/><path d="M12 22v-8a4 4 0 0 1 8 0v8z"/></svg></i><div class="pair"></div><div class="face">?</div></div>
+
+<div id="reroll">
+  <button id="reYes" class="keychip" data-hint="다시 굴리기"><kbd>R</kbd><span id="reAp"></span></button>
+  <button id="reNo" class="keychip" data-hint="넘어가기"><kbd>Space</kbd></button>
+</div>
+<div id="qte" class="pop">
+  <canvas id="qteCanvas" width="120" height="120"></canvas><b id="qteRes"></b>
+</div>
+
+<div id="room">
+  <div id="rDim"></div>
+  <div id="rGold"></div>
+  <div id="rPanel">
+    <div id="rBody" class="panel"></div>
+  </div>
+  <!-- 나가기 (room-screen 11-1.3): a dark cloth flag with a thin gold rim at the left edge, a door and the word -->
+  <button id="rExit" tabindex="-1"><img src="assets/shop/icon_exit.png" alt=""><span>나가기</span></button>
+  <div id="rKeys"></div>
+</div>
+<div id="rPop" class="rpop panel"></div>
+
+<div id="end"><div class="box">
+  <div class="big" id="endText">승리</div>
+  <div id="endNote"></div>
+  <div id="endCards"></div>
+  <button id="endSkip"></button>
+  <div id="endRes" hidden></div>
+</div></div>
+
+<div id="fatal" style="display:none; position:fixed; inset:0; z-index:99; background:#400; color:#fff; padding:24px; white-space:pre-wrap; font:14px monospace;"></div>
+<script src="data.js"></script>
+<script src="rules.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
