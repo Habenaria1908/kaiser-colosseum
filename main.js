@@ -79,7 +79,7 @@ const uiPx = n => n * Math.min(innerWidth / 1920, innerHeight / 1080);
   for (let y = -40; y < H + 60; y += 30 + rnd() * 50) { const rr = 28 + rnd() * 62; shapes += `<circle cx='${Math.max(rr + 6, 150 - rr * (0.3 + rnd() * 0.7)).toFixed(1)}' cy='${y.toFixed(1)}' r='${rr.toFixed(1)}'/>`; }
   for (let i = 0; i < 14; i++) { const rr = 3 + rnd() * 9; shapes += `<circle cx='${(rr + 6 + rnd() * 60).toFixed(1)}' cy='${(rnd() * H).toFixed(1)}' r='${rr.toFixed(1)}'/>`; }
   const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${W} ${H}' preserveAspectRatio='none'><filter id='b'><feGaussianBlur stdDeviation='0.8'/></filter><g fill='white' filter='url(#b)'>${shapes}</g></svg>`;
-  document.documentElement.style.setProperty('--ink', `url("data:image/svg+xml,${svg.replace(/</g, '%3C').replace(/>/g, '%3E').replace(/#/g, '%23')}")`);
+  document.documentElement.style.setProperty('--inkEdge', `url("data:image/svg+xml,${svg.replace(/</g, '%3C').replace(/>/g, '%3E').replace(/#/g, '%23')}")`);
 }
 {
   const css = document.querySelector('style');
