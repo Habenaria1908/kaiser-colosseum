@@ -1536,6 +1536,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     evade: { kind: '수비', core: () => [`<small>회피 영역</small> ${pro(`+${D.qte.evadeCells}`)}`], rows: () => [['회피 성공 시', '받는 피해 없음']] },
     hatchet: { kind: '투척 무기' },
   };
+  const coatWhen = '무기로 공격하거나 무기를 던질 때';
   const saveLabel = a => STAT[R.saveOf(a).stat] + ' 내성 실패 시';
   const saveResult = a => a.bleed ? `출혈 ${HG} ${a.bleed.turns}턴` : a.daze ? '다음 턴의 모든 합에 불리 보정' : `밀침 ${a.save.push}m`;
   for (const [key, x] of Object.entries(A)) {
@@ -1544,7 +1545,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     if (x.apGain) BOARD[key] = { kind: '포션', core: () => [`${GEM} ${pro(sgn(x.apGain))}`] };
     if (status) {
       const b = BOARD[key] = { kind: x.coat ? '무기 강화' : x.item ? '포션' : '강화', conc: D.statuses[status].concentration };
-      if (x.coat) b.rows = me => [['근접 무기 사용 시', `피해 ${pro('+' + rolled(x.coat), me)}`]];
+      if (x.coat) b.rows = me => [[coatWhen, `피해 ${pro('+' + rolled(x.coat), me)}`]];
       else b.core = me => [
         x.clashBonus && `합 보정 ${pro(sgn(x.clashBonus), me)}`,
         x.damageBonus && `근접 피해 ${pro(sgn(x.damageBonus), me)}`,
@@ -2878,7 +2879,6 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     if (roomWalk.length) setPose('p', 'move');
   });
   // A new run (run.md 6.1): section 1's room, gold, gear and hp as a run starts. The arena behind is set for the first duel.
-  let tutOff = false; // the title's 새 게임 window: tutorial off, no first-duel or collecting hints this run
   function startRun() {
     hintsSeen = tutOff ? { off: true } : {}; breathOn = !DIRECT && !tutOff; try { localStorage.setItem('kc.hints', JSON.stringify(hintsSeen)); } catch (e) { /* shown again anyway */ } // the first-duel hints come back every new run, a continued one keeps them (run.md 9)
     run = R.newRun(rng); duelNo = Q.duel ? Math.min(Q.duel, D.section.duels.length) - 1 : 0;
@@ -3376,6 +3376,8 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
   const EX_HINT = { clashMr: '근접 공격과 원거리 공격이 맞부딪히면 진 쪽의 공격은 취소됩니다.<small class="sub">이긴 쪽의 공격만 이어집니다.</small>', nat20: '한쪽 주사위에만 20이 나오면<br>그쪽이 합에서 이기고 치명타를 가합니다.', nat1: '한쪽 주사위에만 1이 나오면<br>그쪽이 합에서 집니다.' };
   let hintsSeen = {};
   try { hintsSeen = JSON.parse(localStorage.getItem('kc.hints')) || {}; } catch (e) { /* nothing kept here: shown again next time */ }
+  // 이어하기 후 다시 시작할 때도 직전 설정만 유지하고 읽은 안내는 초기화한다.
+  let tutOff = !DIRECT && hintsSeen.off === true;
   const hintDue = k => !DIRECT && !hintsSeen.off && !hintsSeen[k]; // off: the new game's tutorial toggle was off (stage-screens v0.70 3)
   function showHint(k, step = 0) {
     const ex = EX_HINT[k], [raw, key] = HINT[ex ? 'clash' : k] || [], text = typeof raw === 'function' ? raw() : raw && raw.replace('{N}', st.p.cost);
@@ -3862,7 +3864,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
             const h = A[ev.act].heal;
             log(`${WHO[ev.who]}, ${A[ev.act].label} — ${h.dice}d${h.sides}(${ev.dice})${h.add ? ` + ${h.add}` : ''} ⇒ <b>체력 +${ev.heal}</b> (${ev.hp - ev.heal} → ${ev.hp})`);
             floater(ev.who, `+${ev.heal}`, '#7fd36b'); // what the hp really rose by (13-5.1, 13-5.2)
-          } else log(`${ev.replaced ? `플레이어 강화 교체 — ${STATUS[ev.replaced].name} → ${STATUS[A[ev.act].status].name}, ` : ''}플레이어, ${A[ev.act].label} — ${ev.apGain != null ? `AP +${ev.apGain}` : A[ev.act].clashBonus ? `합 보정 +${A[ev.act].clashBonus} (${ev.until}턴까지)` : `근접 무기를 쓰는 공격과 스킬의 피해 +${diceOf(A[ev.act].coat)} (${A[ev.act].turns}턴)`}`);
+          } else log(`${ev.replaced ? `플레이어 강화 교체 — ${STATUS[ev.replaced].name} → ${STATUS[A[ev.act].status].name}, ` : ''}플레이어, ${A[ev.act].label} — ${ev.apGain != null ? `AP +${ev.apGain}` : A[ev.act].clashBonus ? `합 보정 +${A[ev.act].clashBonus} (${ev.until}턴까지)` : `${coatWhen} 피해 +${diceOf(A[ev.act].coat)} (${A[ev.act].turns}턴)`}`);
           sfx(ev.heal != null ? 'potion' : 'buff');
           hud(); await sleep(D.fx.itemHoldSec * 1000);
           break;
