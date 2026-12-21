@@ -39,6 +39,7 @@ const KC_RULES = (function (D) {
     const s = def.stats;
     return {
       ...def,
+      actions: [...def.actions], // duel-specific skill changes must not mutate the roster
       stats: { ...s }, // own copy: changing one fighter never touches data.js
       hp: maxHpOf(s.con),
       maxHp: maxHpOf(s.con),
@@ -166,9 +167,9 @@ const KC_RULES = (function (D) {
     const draw = (deck, n) => { const out = []; while (out.length < n && deck.length) out.push(deck.splice(Math.floor(rand() * deck.length), 1)[0]); return out; };
     const n = D.section.rewardCards;
     if (grade === 'small') return draw(RM.shopItems.filter(k => hasRoom(run, k)).map(item => ({ item })), n);
-    const s = statsOf(run), melee = run.weapons.some(t => t && G[t.k].type === 'melee');
+    const s = statsOf(run), types = run.weapons.filter(Boolean).map(t => G[t.k].type);
     const stats = grade === 'boss' ? D.section.rewardStats.filter(k => s[k] < R.statRange[1]).map(stat => ({ stat })) : [];
-    return draw([...stats, ...D.section.rewardActions.filter(a => !run.skills.includes(a) && (a !== 'strike' || melee)).map(act => ({ act }))], n);
+    return draw([...stats, ...D.section.rewardActions.filter(a => !run.skills.includes(a) && (!A[a].perWeapon || types.includes(A[a].weapon))).map(act => ({ act }))], n);
   }
   // Takes one card; taking none, or having none to take, is { gold: skipGold }. Returns whether it found no slot that goes to the duel: an action left unslotted,
   // an item put in storage (room-screen 11-5.4).
@@ -268,26 +269,55 @@ const KC_RULES = (function (D) {
   const weaponOf = t => { const g = G[t.k]; return { name: g.name, dice: g.dice, sides: g.sides, stat: g.stat, ...(g.speed && { speed: g.speed }), ...(g.rollStat && { rollStat: g.rollStat }), ...(g.fire && { fire: g.fire }), ...(g.guardCut && { guardCut: g.guardCut }) }; };
   // The run's build on the player (skills.md 4, room.md 2.3-2): the attacks of the two weapons, the owned skills and the worn weapons'
   // skills, the trinkets' bonuses. A second weapon of a type uses melee2 / ranged2.
+  // Amounts stack, each set of dice rolls separately. Deferred effects are flags,
+  // so a second copy changes the amount but never grants a second use.
+  const triggers = Object.entries(D.gearTriggers);
+  const summed = ['cost', 'maxAp', 'evadeCellsPlus', 'levelCut', 'clash', 'dmgCut', ...Object.keys(D.gearTriggers)];
+  const separate = ['farDamage', 'takenCut', 'meleeCut'];
+  function buildStats(run) {
+    const gear = run.trinkets.filter(Boolean).map(t => G[t.k]), stats = statsOf(run);
+    const out = { stats, maxHp: maxHpOf(stats.con) };
+    for (const key of summed) out[key] = gear.reduce((n, g) => n + (g[key] || 0), 0);
+    for (const [key, rule] of triggers) if (rule.stack === 'once') out[key] = Math.min(1, out[key]);
+    for (const key of separate) out[key] = gear.map(g => g[key]).filter(Boolean);
+    out.cost += D.fighters.player.costPerTurn;
+    out.maxAp = Math.max(0, D.fighters.player.maxAp + out.maxAp);
+    return out;
+  }
+  const deferred = Object.fromEntries(triggers.filter(([, rule]) => rule.flag));
+  function triggerGear(p, trigger, ev, def = []) {
+    for (const [key, rule] of triggers) {
+      if (!p[key] || rule.trigger !== trigger || (rule.require && !def.includes(rule.require))) continue;
+      if (rule.flag) p[rule.flag + 'Next'] = true;
+      else if (rule.use === 'restoreAp') {
+        const before = p.ap;
+        p.ap = Math.min(p.maxAp, before + p[key]);
+        if (p.ap > before) ev.apGain = p.ap - before;
+      } else if (rule.use === 'returnWeapon') ev.recall = true;
+      else if (rule.use === 'wallDamage') ev.dice += p[key];
+    }
+  }
+  function wallDiceOf(p) {
+    const wall = { dice: 1 };
+    triggerGear(p, 'pushedWall', wall);
+    return wall.dice;
+  }
+  function spendReward(p, use) {
+    for (const rule of Object.values(deferred)) if (rule.use === use) p[rule.flag] = false;
+  }
+  const weaponActions = a => A[a]?.perWeapon ? [a, a + '2'] : [a];
   function applyBuild(p, run) {
     for (const k of WEAPON_KEYS) delete p[k];
     const attacks = [];
-    for (const t of run.weapons.filter(Boolean)) {
-      const g = G[t.k], key = p[g.type] ? g.type + '2' : g.type;
+    for (const [i, key] of slotKeys(run).entries()) {
+      if (!key) continue;
+      const t = run.weapons[i], g = G[t.k];
       p[key] = { ...weaponOf(t), ...(g.skill && { skill: g.skill }) }; attacks.push(key);
     }
     if (!attacks.length) { const f = A.fist; p.melee = { name: f.label, dice: f.dice, sides: f.sides, stat: f.stat, fist: true }; attacks.push('melee'); } // skills 4.5-1
-    p.actions = [...attacks, ...run.skillSlots.filter(Boolean).flatMap(a => (a === 'strike' ? ['strike', 'strike2'] : a))]; // the slots' skills in slot order (skills v0.17 4.3-1)
-    const sum = f => run.trinkets.filter(Boolean).reduce((n, t) => n + (G[t.k][f] || 0), 0);
-    p.cost = p.costPerTurn = D.fighters.player.costPerTurn + sum('cost');
-    p.maxAp = Math.max(0, D.fighters.player.maxAp + sum('maxAp'));
-    p.evadeAp = sum('evadeAp');
-    p.evadeCellsPlus = sum('evadeCellsPlus'); p.levelCut = sum('levelCut'); // 회피의 반지, 그림자 발찌 in the QTE (prototype-duel v0.82 8.9-4, 9-5)
-    // Conditional trinkets (prototype-duel 8.8~11), twice when worn twice where there is an amount (skills 4.5).
-    p.recall = sum('recall'); p.wallDice = sum('wallDice'); p.evadeAdv = sum('evadeAdv'); p.guardCon = sum('guardCon');
-    p.farDamage = run.trinkets.map(t => t && G[t.k].farDamage).filter(Boolean);
-    p.takenCut = run.trinkets.map(t => t && G[t.k].takenCut).filter(Boolean); p.meleeCut = run.trinkets.map(t => t && G[t.k].meleeCut).filter(Boolean); // 인내의 견갑, 명사수의 골무: dice, each worn rolls its own (8.10-1, 10-2)
-    p.clashAdd = sum('clash'); p.dmgCut = sum('dmgCut'); // 노장의 장갑, twice when worn twice (skills 4.5)
-    p.stats = statsOf(run); p.hp = p.maxHp = maxHpOf(p.stats.con); p.speed = R.moveSpeed.base + p.stats.dex;
+    p.actions = [...attacks, ...run.skillSlots.filter(Boolean).flatMap(weaponActions)]; // the slots' skills in slot order (skills v0.17 4.3-1)
+    const { clash, ...build } = buildStats(run);
+    Object.assign(p, build, { clashAdd: clash, costPerTurn: build.cost, hp: build.maxHp, speed: R.moveSpeed.base + build.stats.dex });
   }
   // Which weapon attack each weapon slot gives, as applyBuild hands them out; null = an empty slot.
   const slotKeys = run => { const n = {}; return run.weapons.map(t => t && (n[G[t.k].type] ? G[t.k].type + '2' : (n[G[t.k].type] = G[t.k].type))); };
@@ -307,8 +337,7 @@ const KC_RULES = (function (D) {
     keepItems(run, p); swapSlots(run, 'items', i, j, where);
     p.items[i] = run.items[i] && run.items[i].k;
     applyBuild(p, run);
-    if (!p.evadeAdv) p.dexAdv = false; // a trinket taken off takes its waiting effect with it, put back on or not (prototype-duel 8.9-3)
-    if (!p.guardCon) p.conHit = false;
+    for (const [key, rule] of Object.entries(deferred)) if (!p[key]) p[rule.flag] = p[rule.flag + 'Next'] = false;
     p.hp = Math.min(p.maxHp, hp); p.ap = Math.min(p.maxAp, ap); p.cost = cost - A.wear.cost;
     const now = slotKeys(run); // a worn weapon on the floor stays there, under the attack its slot gives now
     for (const t of p.fallen) { const s = was.indexOf(t.key); if (s >= 0) { t.key = now[s]; delete p[t.key]; } }
@@ -342,25 +371,64 @@ const KC_RULES = (function (D) {
     st.p.fallen = st.p.fallen.filter(t => !t.recall);
     return back;
   }
+  // Each timed effect owns one clock. A cloned action can supply different values.
+  const statuses = D.statuses;
+  const concentration = Object.keys(statuses).filter(k => statuses[k].concentration);
+  const active = (f, k, turn) => (f[statuses[k].until] || 0) >= turn && turn > 0;
+  const concentrationOf = (f, turn) => concentration.find(k => active(f, k, turn));
+  const source = (f, key) => A[f.effectSources?.[key] || key];
+  const isConcentration = a => !!statuses[A[a]?.status]?.concentration;
+  function endConcentration(f, turn, lost) {
+    for (const k of concentration) {
+      if (f[statuses[k].until] && source(f, k).exhaust) {
+        f.exhausted = true;
+        if (lost) f.awakeLost = turn;
+      }
+      f[statuses[k].until] = 0;
+    }
+  }
+  function grant(f, turn, act, event) {
+    const a = A[act], k = a.status, status = statuses[k];
+    if (!status) throw Error('Unknown timed effect: ' + act);
+    if (status.concentration) {
+      const old = concentrationOf(f, turn);
+      if (old && old !== k) event.replaced = old;
+      endConcentration(f, turn, old !== k);
+      if (a.exhaust) f.exhausted = false;
+    }
+    if (k !== act || f.effectSources) (f.effectSources ||= {})[k] = act;
+    event.until = f[status.until] = turn + a.turns - 1;
+  }
+  const saveOf = a => a.save || a.bleed || a.daze;
+  function recover(f, h, ctx, ev) {
+    const before = f.hp;
+    ev.dice = rollDice(ctx, h.dice, h.sides);
+    f.hp = Math.min(f.maxHp, before + ev.dice + (h.add || 0));
+    ev.heal = f.hp - before; ev.hp = f.hp;
+  }
   function startTurn(st) {
     st.turn++;
     if (st.turn > 1) st.p.prepConc = null;
     const back = recallBack(st);
     // 그림자 발찌, 인내의 견갑: earned last turn, on for this one only (8.9).
-    st.p.dexAdv = st.p.dexAdvNext; st.p.conHit = st.p.conHitNext; st.p.dexAdvNext = st.p.conHitNext = false;
+    for (const { flag } of Object.values(deferred)) {
+      st.p[flag] = st.p[flag + 'Next'];
+      st.p[flag + 'Next'] = false;
+    }
     for (const f of [st.p, st.e]) {
       // 각성: its turns run out, exhausted from this one to the duel's end (prototype-duel v0.77 6.3); while on, cost +1 from the turn after it was drunk (6.4).
-      if (f.awakeUntil && f.awakeUntil < st.turn) { f.exhausted = true; f.awakeUntil = 0; }
-      f.turnCost = f.costPerTurn + (f.awakeUntil ? A.awaken.costAdd : 0); f.cost = f.turnCost - (st.turn === 1 && f.prepCost || 0); // what was spent in the corridor is missing on turn 1 (duel.md 6.3-1)
+      if (f.awakeUntil && f.awakeUntil < st.turn) endConcentration(f, st.turn, false);
+      f.turnCost = f.costPerTurn + (f.awakeUntil ? source(f, 'awaken').costAdd : 0); f.cost = f.turnCost - (st.turn === 1 && f.prepCost || 0); // what was spent in the corridor is missing on turn 1 (duel.md 6.3-1)
       if (st.turn > 1) f.ap = Math.min(f.maxAp, f.ap + R.apGain); // none on turn 1: full from the corridor, less what was used there (duel.md 6.3-2)
-      if (f.rageUntil < st.turn) f.rageUntil = 0; // ran out: 0 means no rage, which enemyChoose reads
+      if (f.control?.turn < st.turn) delete f.control;
+      for (const { until } of Object.values(statuses)) if (f[until] && f[until] < st.turn) f[until] = 0;
     }
     return back.map(t => t.key);
   }
 
   // Before the duel, in the corridor (duel.md 6.3): what one uses on oneself, out of turn 1's cost and AP.
   // Turns are counted from turn 1, so it stands at 1 meanwhile. 도발 works on the foe, so not here.
-  const canPrep = a => a !== 'taunt' && (A[a].kind === 'buff' || A[a].kind === 'heal' || isFree(a));
+  const canPrep = a => !A[a].control && (A[a].kind === 'buff' || A[a].kind === 'heal' || isFree(a));
   function startPrep(st) { st.turn = 1; st.p.cost = st.p.turnCost = st.p.costPerTurn; }
   function endPrep(st) { st.turn = 0; st.p.prepCost = st.p.turnCost - st.p.cost; }
   // Used at once, as in a turn with nothing else in it: of its events only the action's own. Returns whether it could be used.
@@ -369,7 +437,7 @@ const KC_RULES = (function (D) {
     try {
       if (!canPrep(act) || !canChoose(st.p, [act])) return false;
       await resolveTurn(st, [act], [], { ...ctx, emit: ev => (ev.type === 'item' || ev.type === 'buff' ? ctx.emit(ev) : undefined) });
-      if (['awaken', 'focus', 'rage'].includes(act)) (st.p.prepConc ||= []).push(act); // counted with turn 1 (prototype-duel v0.88 6.4-1-2)
+      if (isConcentration(act)) (st.p.prepConc ||= []).push(act); // counted with turn 1 (prototype-duel v0.88 6.4-1-2)
       return true;
     } finally { st.p.prepping = false; }
   }
@@ -378,9 +446,9 @@ const KC_RULES = (function (D) {
   // (items.md v0.14 3.4).
   const WEAPON_KEYS = ['melee', 'ranged', 'melee2', 'ranged2'];
   const holdsSkill = (f, a, gone = []) => WEAPON_KEYS.some(k => f[k]?.skill === a && !gone.includes(k));
-  // 강타 (extraDice) strikes with a weapon, never the bare hand (prototype-duel 9).
-  const armedFor = (f, a) => { const w = f[A[a].weapon]; return !A[a].weapon || !!w && !(w.fist && A[a].extraDice); };
-  const usable = (f, a) => armedFor(f, a) && !(a === 'ranged' && f.hatchets <= 0) && (!(f.fallen || []).some(t => t.weapon.skill === a) || holdsSkill(f, a));
+  // 강타 (perWeapon) strikes with a weapon, never the bare hand (prototype-duel 9).
+  const armedFor = (f, a) => { const w = f[A[a].weapon]; return !A[a].weapon || !!w && !(w.fist && A[a].perWeapon); };
+  const usable = (f, a) => armedFor(f, a) && !(f.ammo?.action === a && f[f.ammo.count] <= 0) && (!(f.fallen || []).some(t => t.weapon.skill === a) || holdsSkill(f, a));
   function availableActions(f) { return f.actions.filter(a => usable(f, a)); }
   // What the player can always pick besides: defend, evade, throw each weapon held, pick up each one on the floor.
   function basicActions(f) {
@@ -391,7 +459,7 @@ const KC_RULES = (function (D) {
   function costOf(acts) { return acts.reduce((n, a) => n + A[a].cost, 0); }
   // 각성 put in the line: its cost +1 is there at once, so one more action fits this turn; out of the line, gone again (prototype-duel v0.79 6.4).
   // Already awake: the +1 is in the turn's cost already.
-  function costBonus(f, acts) { return acts.includes('awaken') && !f.awakeUntil && !f.prepping ? A.awaken.costAdd : 0; }
+  function costBonus(f, acts) { return !f.awakeUntil && !f.prepping ? acts.reduce((n, a) => n || A[a]?.costAdd || 0, 0) : 0; }
   // The item a floor key goes back to a slot as: 'hatchet2' -> 'hatchet', 'sword1' -> 'sword'; null for a worn weapon's ('melee2').
   // The slot an item picked is used from: the one picked (f.itemAt, items.md 1.5), else the first of its kind. Takes it off `at`.
   const slotOfItem = (items, at, a) => { const k = at.findIndex(i => items[i] === a); return k >= 0 ? at.splice(k, 1)[0] : items.indexOf(a); };
@@ -456,7 +524,7 @@ const KC_RULES = (function (D) {
     if (!itemsAfter(f, acts)) return false;
     // 각성 포션: one a turn, and not with another concentration buff in the line (prototype-duel v0.87 6.4-1)
     const conc = [...(f.prepConc || []), ...acts]; // the corridor and turn 1 together (6.4-1-2)
-    if (n(conc, 'awaken') > 1 || (conc.includes('awaken') && conc.some(a => a === 'focus' || a === 'rage'))) return false;
+    if (conc.some(a => statuses[A[a]?.status]?.exclusive) && conc.filter(isConcentration).length > 1) return false;
     return acts.every((a, i) => A[a].item || (can.includes(a) || back(a, i)) && !gone(a, i) && !(A[a].picks && n(acts, a) > 1))
       && costOf(acts) <= f.cost + costBonus(f, acts)
       && acts.every(a => !A[a].perDuel || (f.used[a] || 0) + n(acts, a) <= A[a].perDuel) // 묵주의 회복 (prototype-duel 8.12)
@@ -468,11 +536,22 @@ const KC_RULES = (function (D) {
 
   // Chance for the attack picked first and, apart, for the 1 cost left: base + situation rules (prototype-duel v0.49 4.1, 1-1, 1-2). d = distance to the player when the enemy picks.
   // No skill the turn before (skillOk): part of the melee chance becomes `skill` (enemy-behavior 1-3, prototype-duel v0.52 4.1-4).
+  function skillChoices(f, budget, attacksOnly = false, ap = f.ap) {
+    const weights = f.skillWeights || {};
+    const available = availableActions(f).filter(a => {
+      const x = A[a];
+      if (x.intent !== 'skill' || x.ap > ap || x.cost > budget || weights[a] === 0) return false;
+      if (x.kind === 'attack') return true;
+      return !attacksOnly && !f[statuses[x.status]?.until] &&
+        f.actions.some(b => A[b].kind === 'attack' && A[b].cost <= budget - x.cost && A[b].ap <= ap - x.ap && weights[b] !== 0 && usable(f, b));
+    });
+    return [...new Set([...(f.skillOrder || []), ...available])].filter(a => available.includes(a));
+  }
   function enemyChances(f, d, skillOk = !f.skillLast) {
     const c = withRules(f, f.choice, d);
     if (c.ranged && !availableActions(f).includes('ranged')) { c.melee += c.ranged; c.ranged = 0; } // no ranged weapon: its share goes to melee
-    const skills = f.actions.filter(a => A[a].intent === 'skill');
-    if (f.skillShift && skills.length && skillOk && f.cost >= Math.min(...skills.map(a => A[a].cost))) {
+    const skills = skillChoices(f, f.cost);
+    if (f.skillShift && skills.length && skillOk && c.melee > 0) {
       c.skill = Math.min(f.skillShift, c.melee);
       c.melee = Math.round((c.melee - c.skill) * 100) / 100;
     }
@@ -491,17 +570,29 @@ const KC_RULES = (function (D) {
   }
 
   // The enemy's actions for the turn that just started: the boss follows its pattern, the others roll (prototype-duel 4).
-  function enemyActs(st, rand) {
+  // A mandatory pattern step (currently rest) beats a one-turn order, which beats the normal plan.
+  // Do not roll a random plan until needed: the same RNG also drives combat.
+  function enemyPlan(f, turn, choose) {
+    const pat = f.pattern, step = pat && pat[(turn - 1 - (f.patSkip || 0)) % pat.length];
+    if (step && !step.length) return { acts: step };
     // The run's first two duels (run.md 9절 1-0-5, 1-2-1): the enemy's actions by turn; the last one repeats when `loop`, else the normal plan follows.
-    const sc = st.e.script, scAct = sc && (sc.loop ? sc.acts[Math.min(st.turn, sc.acts.length) - 1] : sc.acts[st.turn - 1]);
-    if (scAct) return [scAct];
+    const sc = f.script, scAct = sc && (sc.loop ? sc.acts[Math.min(turn, sc.acts.length) - 1] : sc.acts[turn - 1]);
+    if (scAct) return { acts: [scAct] };
+    const order = f.control;
+    if (order?.turn === turn) {
+      const count = order.spendAll ? Math.max(1, Math.floor(f.cost / A[order.force].cost)) : 1;
+      return { acts: Array(count).fill(order.force), deferPattern: !!pat };
+    }
+    return { acts: step || choose() };
+  }
+
+  function enemyActs(st, rand) {
     const pat = st.e.pattern;
-    let left = st.e.hatchets; // one hand axe for each throw; with none left a ranged pick is a melee one (enemy-behavior.md v0.9 1-2)
-    // 도발 (prototype-duel 9): melee attacks only, the whole cost spent on them, no defense; a pattern skips nothing, its step comes the turn after.
-    // A forced step (the beast's rest, an empty one) comes before it: the rest is kept, the taunt ends with no effect, nothing is pushed (enemy-behavior.md v0.31 7-5-1).
-    const step = pat && pat[(st.turn - 1 - (st.e.patSkip || 0)) % pat.length], taunted = st.e.tauntTurn === st.turn && !(step && !step.length);
-    if (taunted && pat) st.e.patSkip = (st.e.patSkip || 0) + 1;
-    const acts = (taunted ? Array(Math.max(1, Math.floor(st.e.cost / A.melee.cost))).fill('melee') : pat ? step : enemyChoose(st.e, rand, dist(st))).map(a => (a === 'ranged' && left-- <= 0 ? 'melee' : a));
+    const plan = enemyPlan(st.e, st.turn, () => enemyChoose(st.e, rand, dist(st)));
+    if (plan.deferPattern) st.e.patSkip = (st.e.patSkip || 0) + 1;
+    const ammo = st.e.ammo;
+    let left = ammo && st.e[ammo.count];
+    const acts = plan.acts.map(a => (ammo?.action === a && left-- <= 0 ? ammo.fallback : a));
     if (!pat) st.e.defRun = acts.some(isDefense) ? (st.e.defRun || 0) + 1 : 0; // turns in a row with a defense (1-6); not the boss
     st.e.skillLast = acts.some(a => A[a].intent === 'skill'); // read by the next turn's pick (4.1-4)
     return acts;
@@ -511,24 +602,39 @@ const KC_RULES = (function (D) {
   // defend, evade or none. After rage (no attack) the 1 left is an attack: melee, ranged and smash, the skill share's smash part
   // (raging now, so all of it; not barred by the turn before: 1-5, 1-7), in their proportions (enemy-behavior 1-4).
   function enemyChoose(f, rand, d) {
-    const roll = c => {
+    const owned = availableActions(f);
+    const payable = (a, cost, ap) => owned.includes(a) && A[a].cost <= cost && A[a].ap <= ap && f.skillWeights?.[a] !== 0;
+    const fallback = (cost, ap) => owned.find(a => A[a].kind === 'attack' && payable(a, cost, ap));
+    const roll = (c, cost = f.cost, ap = f.ap) => {
       let x = rand();
       for (const [a, p] of Object.entries(c)) {
-        if (a !== 'skill' && !availableActions(f).includes(a)) continue;
+        if (a !== 'skill' && !payable(a, cost, ap)) continue;
         if ((x -= p) < 0) return a;
       }
       return null;
     };
     let pick = roll(enemyChances(f, d));
-    // Which skill (prototype-duel v0.14 4.1-6): rage or smash evenly while not raging, else smash.
-    if (pick === 'skill') pick = !(f.rageUntil > 0) && rand() < 0.5 ? 'rage' : 'smash';
-    const out = [pick || 'melee'];
-    if (out[0] === 'rage' && f.cost - A.rage.cost >= 1) {
-      const c = enemyChances(f, d, true), smash = f.actions.includes('smash') ? c.skill || 0 : 0, sum = c.melee + c.ranged + smash;
-      out.push(roll(sum > 0 ? { melee: c.melee / sum, ranged: c.ranged / sum, smash: smash / sum } : { melee: 1 }) || 'melee');
-    } else if (f.cost - A[out[0]].cost >= 1) {
+    const chooseSkill = list => {
+      if (list.length < 2) return list[0];
+      const weight = a => f.skillWeights?.[a] ?? 1;
+      let x = rand() * list.reduce((n, a) => n + weight(a), 0);
+      return list.find(a => (x -= weight(a)) < 0);
+    };
+    if (pick === 'skill') pick = chooseSkill(skillChoices(f, f.cost));
+    pick ||= fallback(f.cost, f.ap);
+    if (!pick) return [];
+    const out = [pick], remaining = f.cost - A[pick].cost, ap = f.ap - A[pick].ap;
+    if (A[out[0]].kind !== 'attack' && remaining >= 1) {
+      // An opening buff must leave an attack. Preserve the existing draw order.
+      const c = enemyChances(f, d, true), skills = skillChoices(f, remaining, true, ap);
+      const attacks = Object.entries(c).filter(([k]) => k === 'skill' ? skills.length : A[k]?.kind === 'attack' && payable(k, remaining, ap));
+      const sum = attacks.reduce((n, [, p]) => n + p, 0);
+      const next = roll(sum ? Object.fromEntries(attacks.map(([k, p]) => [k, p / sum])) : {}, remaining, ap);
+      const attack = next === 'skill' ? chooseSkill(skills) : next || fallback(remaining, ap);
+      if (attack) out.push(attack);
+    } else if (remaining >= 1) {
       let y = rand();
-      for (const [a, p] of Object.entries(enemyRestChances(f, d))) if ((y -= p) < 0) { if (a !== 'none' && availableActions(f).includes(a)) out.push(a); break; }
+      for (const [a, p] of Object.entries(enemyRestChances(f, d))) if ((y -= p) < 0) { if (a !== 'none' && payable(a, remaining, ap)) out.push(a); break; }
     }
     return out; // the defense last: defenses take no pairing slot (3.6, 9.5)
   }
@@ -542,9 +648,9 @@ const KC_RULES = (function (D) {
   // A weapon may override the action's roll stat: thrown weapons roll str though ranged (7.6).
   const rollStatKey = (f, act) => { const w = f[A[act].weapon]; return (w && w.rollStat) || A[act].rollStat; };
   const rollStatOf = (f, act) => f.stats[rollStatKey(f, act)];
-  function focusBonus(st, f) { return st.turn <= f.focusUntil ? A.focus.clashBonus : 0; }
+  function focusBonus(st, f) { return active(f, 'focus', st.turn) ? source(f, 'focus').clashBonus : 0; }
   // Everything else on a clash roll: gloves, 각성 +2, exhaustion -2.
-  const clashAdd = (st, f) => (f.clashAdd || 0) + (st.turn <= f.awakeUntil ? A.awaken.clashBonus : 0) + (f.exhausted ? A.awaken.exhaust.clashBonus : 0);
+  const clashAdd = (st, f) => (f.clashAdd || 0) + (active(f, 'awaken', st.turn) ? source(f, 'awaken').clashBonus : 0) + (f.exhausted ? source(f, 'awaken').exhaust.clashBonus : 0);
 
   // Clash roll: d20 + mod each side. Ties and double nat20 / double nat1 re-roll; `onTie` runs before each re-roll
   // and returns true to stop the clash (the duel ended), then clash returns null.
@@ -556,11 +662,14 @@ const KC_RULES = (function (D) {
   // dis: { p, e } - which side rolls at a disadvantage.
   async function clash(st, pa, ea, ctx, onTie = null, dis = {}) {
     // 박치기: dazed this turn, every clash roll at disadvantage. 겨누기: a ranged attack's clash roll at advantage (prototype-duel 9).
-    const disP = dis.p || st.p.dazedTurn === st.turn, disE = dis.e || st.e.dazedTurn === st.turn;
+    // Record the cause at the roll: a ranged attacker may already have moved by the time the dice appear.
+    const cause = w => st[w].dazedTurn === st.turn ? (dis[w] ? 'both' : 'daze') : dis[w] ? 'near' : null;
+    const disP = cause('p'), disE = cause('e');
     // 그림자 발찌: the turn's first clash rolled with dex, its rerolls too (8.9).
     const shadow = !!(st.p.evadeAdv && st.p.dexAdv) && rollStatKey(st.p, pa) === 'dex';
-    if (shadow) st.p.dexAdv = false;
-    const advP = shadow || (A[pa].type === 'ranged' && st.turn <= (st.p.aimUntil || 0)), advE = A[ea].type === 'ranged' && st.turn <= (st.e.aimUntil || 0);
+    if (shadow) spendReward(st.p, 'dexClash');
+    const aimed = (f, a) => active(f, 'aim', st.turn) && A[a].type === statuses.aim.advantage;
+    const advP = shadow || aimed(st.p, pa), advE = aimed(st.e, ea);
     const rolls = [];
     const winnerOf = ({ p, e, pTotal, eTotal }) => {
       if (p === 20 && e !== 20) return 'p';
@@ -576,7 +685,8 @@ const KC_RULES = (function (D) {
       const eMod = rollStatOf(st.e, ea) + focusBonus(st, st.e) + clashAdd(st, st.e) + (A[ea].clashMod || 0);
       const fx = st.fixed, fi = fx && Math.min(st.turn, fx.playerRoll.length) - 1; // the run's first duel: fixed faces by turn (run.md 9절 1-0-4)
       const first = fx ? [fx.playerRoll[fi]] : d20(ctx, disP, advP), [e, eDice] = fx ? [fx.enemyRoll[fi]] : d20(ctx, disE, advE); // the player's die first
-      const rollOf = ([p, pDice]) => ({ p, e, pTotal: p + pMod, eTotal: e + eMod, pMod, eMod, ...(pDice && { pDice, pAdv: advP }), ...(eDice && { eDice, eAdv: advE }) });
+      const rollOf = ([p, pDice]) => ({ p, e, pTotal: p + pMod, eTotal: e + eMod, pMod, eMod, ...(pDice && { pDice, pAdv: advP }), ...(eDice && { eDice, eAdv: advE }),
+        ...(pDice && disP && { pDis: disP }), ...(eDice && disE && { eDis: disE }) });
       let r = rollOf(first), winner = winnerOf(r);
       rolls.push(r);
       // Reroll (clash.md 1.6-2): the player who lost may roll its own die again for rerollAp, again and again while AP lasts; the new face stands.
@@ -600,33 +710,45 @@ const KC_RULES = (function (D) {
 
   // An action's damage dice and stat. A thrown weapon: its dice x throwDice + str.
   function damageOf(f, act) {
-    const t = A[act].throws && f.thrown.weapon;
-    return t ? { dice: t.dice * R.throwDice, sides: t.sides, stat: 'str' } : A[act].damage || f[A[act].weapon];
+    const t = A[act].throws && f.thrown?.weapon;
+    if (t) return { dice: t.dice * R.throwDice, sides: t.sides, stat: 'str' };
+    const d = A[act].damage || f[A[act].weapon];
+    return d && A[act].extraDice ? { ...d, dice: d.dice + A[act].extraDice } : d;
   }
   // 인내의 견갑: what it adds to the next attack now, con for each one worn (8.9).
+  const distanceDamage = (d, metres) => d ? Math.min(d.max, Math.floor(metres / d.per + EPS)) : 0;
   const conHitOf = f => (f.conHit ? (f.guardCon || 0) * f.stats.con : 0);
   // from: the distance as it was shot (명사수의 골무). con: conHitOf for the turn's first attack.
   function baseDamage(st, f, act, ctx, { walked = 0, from = 0, con = 0 } = {}) {
     const t = A[act].throws && f.thrown.weapon, d = damageOf(f, act);
     if (st.fixed) { const n = f === st.p ? st.fixed.playerDmg : st.fixed.enemyDmg; return { dice: n, mod: 0, bonus: 0, dash: 0, total: n }; } // the run's first duel: a fixed hit before QTE (run.md 9절 1-0-4)
-    const dice = rollDice(ctx, d.dice + (!t && A[act].extraDice || 0), d.sides); // 강타: one more die
+    const dice = rollDice(ctx, d.dice, d.sides); // 강타: one more die
     // Rage: melee attacks and melee-type skills +2. Part of the modifier: a crit does not double it (qte.md 1.2).
-    const bonus = st.turn <= f.rageUntil && A[act].type === 'melee' ? A.rage.damageBonus : 0;
+    const bonus = active(f, 'rage', st.turn) && A[act].type === 'melee' ? source(f, 'rage').damageBonus : 0;
     // Lunge: +1 per whole dashDamage.per metres this action walked in, capped; a fixed bonus like rage, so a crit does not double it (qte.md 1.2).
-    const dd = A[act].dashDamage, dash = dd ? Math.min(dd.max, Math.floor(walked / dd.per + EPS)) : 0;
+    const dash = distanceDamage(A[act].dashDamage, walked);
     // Coating: its dice once on an attack dealing weapon damage (items.md v0.72 2.2): a melee weapon's blow or skill, a bow or crossbow shot, a weapon thrown from
     // a weapon slot or an item slot; not the bare hand, 어깨 밀치기, 박치기 or a bomb. A thrown item adds no stat (2.3).
     const key = A[act].weapon, armed = key ? !f[key].fist : Object.values(G).some(g => g.slot === 'weapon' && g.skill === act);
-    const coat = st.turn <= f.coatUntil && (armed && (A[act].type === 'melee' || key) || t || A[act].item === 'thrown' && G[act]?.slot === 'weapon') ? rollDice(ctx, A.oil.coat.dice, A.oil.coat.sides) : 0;
+    const coat = active(f, 'oil', st.turn) && (armed && (A[act].type === 'melee' || key) || t || A[act].item === 'thrown' && G[act]?.slot === 'weapon') ? rollDice(ctx, source(f, 'oil').coat.dice, source(f, 'oil').coat.sides) : 0;
     // 불타는 검: its fire dice on its attack and when thrown (prototype-duel v0.42 8.2).
     const w = t || f[key] || A[act], fire = w && w.fire ? rollDice(ctx, w.fire.dice, w.fire.sides) : 0;
     // 명사수의 골무: the worn bow or crossbow only, not a throw (8.10). Fixed like dash: a crit does not double it, nor con.
-    const far = A[act].weapon && A[act].type === 'ranged' ? (f.farDamage || []).reduce((n, g) => n + Math.min(g.max, Math.floor(from / g.per + EPS)), 0) : 0;
+    const far = A[act].weapon && A[act].type === 'ranged' ? (f.farDamage || []).reduce((n, g) => n + distanceDamage(g, from), 0) : 0;
     const mod = d.stat ? f.stats[d.stat] : 0;
     return { dice, mod, bonus, dash, ...(coat && { coat }), ...(fire && { fire }), ...(far && { far }), ...(con && { con }), total: dice + mod + bonus + dash + coat + fire + far + con };
   }
 
   // 노장의 장갑: damage dealt -10% a pair, rounded down (8.7).
+  // One reducer for preview extrema and rolled hits. The call site fixes the
+  // stage (after defense or QTE) and skips dice on a fully avoided hit.
+  const rollCuts = (cuts, ctx) => cuts.reduce((n, d) => n + rollDice(ctx, d.dice, d.sides), 0);
+  function reduceMelee(f, act, n, ctx, ev) {
+    if (n <= 0 || !f.meleeCut?.length || f.thrown || A[act].type !== 'melee') return n;
+    const cut = rollCuts(f.meleeCut, ctx);
+    if (ev) ev.meleeCut = cut;
+    return Math.max(1, n - cut);
+  }
   const cutDamage = (f, n) => (f.dmgCut ? Math.floor(n * Math.max(0, 1 - f.dmgCut) + 1e-9) : n);
   // What the description boards show (duel-screen 22-26): the least and most `act` deals now, by the same sums as a real hit, and its stat.
   // No crit, clash loss, vsDefense, dash, distance, defense or QTE. null: no damage, or its weapon is not in hand.
@@ -638,9 +760,9 @@ const KC_RULES = (function (D) {
     const preview = st.fixed ? { ...st, fixed: null } : st;
     const at = roll => baseDamage(preview, g, act, { roll }, { con: conHitOf(f) }), lo = at(() => 1), hi = at(sides => sides);
     // 명사수의 골무 (8.10-2): a melee blow less its dice, never under 1, as a real hit; 0 stays 0.
-    const mc = A[act].type === 'melee' && !k && f.meleeCut?.length ? f.meleeCut : [], less = (n, by) => (n > 0 && mc.length ? Math.max(1, n - by) : n);
-    return { min: less(cutDamage(f, lo.total), mc.reduce((m, d) => m + d.dice * d.sides, 0)), max: less(cutDamage(f, hi.total), mc.reduce((m, d) => m + d.dice, 0)), stat: d.stat, lo, hi, dice: d.dice + (!k && A[act].extraDice || 0), sides: d.sides,
-      fire: (k ? g.thrown.weapon : f[A[act].weapon] || A[act]).fire, guardCon: f.guardCon, cut: f.dmgCut };
+    const bound = (n, roll) => reduceMelee(g, act, cutDamage(f, n), { roll });
+    return { min: bound(lo.total, sides => sides), max: bound(hi.total, () => 1), stat: d.stat, lo, hi, dice: d.dice, sides: d.sides,
+      coat: hi.coat ? source(f, 'oil').coat : undefined, fire: (k ? g.thrown.weapon : f[A[act].weapon] || A[act]).fire, guardCon: f.guardCon, cut: f.dmgCut };
   }
 
   // The QTE against one hit (qte.md v0.25 6~8: zones counted in cells, given in degrees). act: the enemy's attack, null for the wall. c: its clash, if it had one. def: the player's
@@ -669,17 +791,18 @@ const KC_RULES = (function (D) {
 
   // Damage to the player always goes through a QTE.
   // 인내의 견갑 (prototype-duel v0.83 8.10-1): damage taken, after the QTE, less its dice, never under 0. No roll when nothing is taken.
-  const takeCut = (f, n, ctx) => (n > 0 && f.takenCut?.length ? f.takenCut.reduce((m, d) => m + rollDice(ctx, d.dice, d.sides), 0) : 0);
+  function reduceTaken(f, n, ctx, event) {
+    if (n <= 0 || !f.takenCut?.length) return n;
+    event.takenCut = rollCuts(f.takenCut, ctx);
+    return Math.max(0, n - event.takenCut);
+  }
   async function hitPlayer(st, amount, ctx, spec) {
     let res = await ctx.qte(amount, spec);
     if (res === 'evade' && !spec.evadeDeg) res = 'guard'; // no evade zone: the same spot is guard
-    const p = st.p, cut = WEAPON_KEYS.some(k => p[k]?.guardCut) ? Math.max(...WEAPON_KEYS.map(k => p[k]?.guardCut || 0)) : 0; // a shield in hand, once (8.3)
+    const p = st.p, cut = Math.max(...WEAPON_KEYS.map(k => p[k]?.guardCut || 0)); // a shield in hand, once (8.3)
     const ev = { qte: res, final: applyQteMultiplier(amount, res === 'guard' ? Math.max(0, Math.round((spec.guardDamage - cut) * 100) / 100) : D.qte.damage[res]) };
-    // 회피의 반지 (prototype-duel v0.33 8): a QTE evade gives evadeAp AP, never above max AP.
-    if (res === 'evade' && p.evadeAp) { const ap = p.ap; p.ap = Math.min(p.maxAp, p.ap + p.evadeAp); if (p.ap > ap) ev.apGain = p.ap - ap; }
-    if (res === 'evade' && p.evadeAdv) p.dexAdvNext = true;
-    if (res === 'guard' && p.guardCon && spec.def.includes('defend')) p.conHitNext = true;
-    const tc = takeCut(p, ev.final, ctx); if (tc) { ev.takenCut = tc; ev.final = Math.max(0, ev.final - tc); }
+    triggerGear(p, res, ev, spec.def);
+    ev.final = reduceTaken(p, ev.final, ctx, ev);
     return ev;
   }
 
@@ -724,9 +847,7 @@ const KC_RULES = (function (D) {
         if (dodged) { amount = 0; ev.sidestep = sidestep(st, tgtKey, act, ctx.rand); }
       }
       // 명사수의 골무 (8.10-2): a melee blow's damage, with the defense's cut, less its dice, never under 1; not a throw; 0 stays 0.
-      if (atk.meleeCut?.length && A[act].type === 'melee' && !atk.thrown && amount > 0) {
-        const mc = atk.meleeCut.reduce((m, d) => m + rollDice(ctx, d.dice, d.sides), 0); ev.meleeCut = mc; amount = Math.max(1, amount - mc);
-      }
+      amount = reduceMelee(atk, act, amount, ctx, ev);
     } else {
       const spec = qteSpec(act, clashInfo, def, atk.stats.dex - tgt.stats.dex, tgt);
       await ctx.emit({ ...ev, type: 'incoming', spec });
@@ -751,18 +872,20 @@ const KC_RULES = (function (D) {
       ev.shoveRoll = { aRoll, aTotal, tRoll, tStat, tTotal, ok: shove };
     }
     // Saves (prototype-duel v0.42 6.1, 8): rolled when not evaded, even at 0 damage. d20 + stat vs base + the attacker's str.
-    const sv = A[act].save || (A[act].bleed && { stat: 'con', base: A[act].bleed.base }) || A[act].daze;
+    const sv = saveOf(A[act]);
     if (sv && !dodged) {
       const roll = ctx.roll(20), total = roll + tgt.stats[sv.stat], target = sv.base + atk.stats.str;
       ev.save = { stat: sv.stat, roll, total, target, ok: total >= target };
-      if (!ev.save.ok && A[act].save) shove = true; // the bomb pushes like a won shove: the wall hurts
-      if (!ev.save.ok && A[act].bleed) tgt.bleed = A[act].bleed.turns; // again: back to 3
-      if (!ev.save.ok && A[act].daze) ev.dazed = tgt.dazedTurn = st.turn + 1; // 박치기: next turn's clash rolls at disadvantage
+      if (!ev.save.ok) {
+        if (sv.push) shove = true;
+        if (A[act].bleed) { tgt.bleed = sv.turns; tgt.bleedSource = act; }
+        if (A[act].daze) ev.dazed = tgt.dazedTurn = st.turn + 1;
+      }
     }
     if (shove || amount >= 1) {
       const a = axis(st), dir = who === 'p' ? a : { x: -a.x, z: -a.z };
       // Shoved away: only that distance, no hit slide added (movement.md v0.41 2.4). Held or no shove: the slide of a hit of 1+.
-      const pushM = !shove ? R.hitPush : A[act].save ? A[act].save.push : shoveDist(atk, tgt);
+      const pushM = !shove ? R.hitPush : sv?.push || shoveDist(atk, tgt);
       const r = pushBack(tgt, dir, pushM, ctx.rand);
       ev.push = r.moved;
       if (shove && r.blocked && tgt.hp > 0) wall = true;
@@ -796,7 +919,7 @@ const KC_RULES = (function (D) {
 
   // Pushed into the wall with push left over: 1d4 (the player gets a QTE), then the hold roll (5-1.7, 5-2.5).
   // The player's defenses answer it too, without moving (defense.md v0.7 2-4).
-  async function wallHit(st, who, defense, ctx, dice = 1 + (st[who === 'p' ? 'e' : 'p'].wallDice || 0)) {
+  async function wallHit(st, who, defense, ctx, dice = wallDiceOf(st[who === 'p' ? 'e' : 'p'])) {
     const f = st[who], roll = rollDice(ctx, dice, R.wallDamageDie); // 무쇠 팔찌: more dice
     const w = { type: 'wall', who, roll, dice };
     if (who === 'p') { const spec = qteSpec(null, null, defense.p.take(), st.e.stats.dex - st.p.stats.dex, st.p); await ctx.emit({ ...w, type: 'incoming', spec }); Object.assign(w, await hitPlayer(st, roll, ctx, spec)); }
@@ -811,14 +934,11 @@ const KC_RULES = (function (D) {
   // Lower ends the buff; no naturals. QTE evade (0 damage) never rolls.
   async function holdCheck(st, key, amount, ctx) {
     const f = st[key];
-    const act = st.turn <= f.rageUntil ? 'rage' : st.turn <= f.focusUntil ? 'focus' : 'awaken';
-    if (amount < 1 || f.hp <= 0 || st.turn > Math.max(f.focusUntil, f.rageUntil, f.awakeUntil)) return;
+    const act = concentrationOf(f, st.turn);
+    if (!act || amount < 1 || f.hp <= 0) return;
     const roll = ctx.roll(20), total = roll + f.stats.con, target = Math.max(R.holdMinTarget, Math.floor(amount / 2));
     const kept = total >= target;
-    if (!kept) {
-      f.focusUntil = f.rageUntil = 0; // only concentration buffs roll; one is on at most (skills 3.2)
-      if (f.awakeUntil >= st.turn) { f.awakeUntil = 0; f.exhausted = true; f.awakeLost = st.turn; } // exhausted from this turn; its extra action goes (6.4-1)
-    }
+    if (!kept) endConcentration(f, st.turn, true);
     await ctx.emit({ type: 'hold', who: key, act, roll, con: f.stats.con, total, target, kept });
   }
 
@@ -943,12 +1063,19 @@ const KC_RULES = (function (D) {
     return rows;
   }
 
+  function thrownSource(f, act, enemy) {
+    const key = A[act].throws;
+    if (key) return { key, weapon: f[key] };
+    if (enemy && f.ammo?.action === act) return { key: f.ammo.item, weapon: f[act] };
+    if (G[act]?.slot === 'weapon') return { key: act, weapon: weaponOf({ k: act }) };
+    return null;
+  }
   async function resolveTurn(st, pActs, eActs, ctx) {
     AR = st.arena ?? R.arenaRadius;
     // 각성 lost to a hold roll: its extra action goes that moment, a defense too (prototype-duel v0.88 6.4-1-1)
     const emit0 = ctx.emit; ctx = { ...ctx, emit: async ev => { await emit0(ev); if (ev.type === 'hold' && ev.who === 'p' && !ev.kept) await awakeDrop(); } };
     // 각성's extra action (prototype-duel v0.87 6.4-1): the last one picked, when the line spends the +cost; dropped if 각성 ends in the turn.
-    const pBonus = costBonus(st.p, pActs), awakeCost = pBonus || st.p.awakeUntil >= st.turn ? A.awaken.costAdd : 0;
+    const pBonus = costBonus(st.p, pActs), awakeCost = pBonus || (st.p.awakeUntil >= st.turn ? source(st.p, 'awaken').costAdd : 0);
     let awakeExtra = awakeCost && pActs.length && costOf(pActs) > st.p.cost + pBonus - awakeCost ? (pActs.findLast(isDefense) || pActs[pActs.length - 1]) : null; // the line's last as the screen shows it: a defense first (v0.89 6.4-1-4)
     // AP 포션 (items.md v0.60 2.1-2): each fills what it would in line order. The AP of actions after the first one is taken as each
     // starts, the rest at once; what those still need beyond the potions to come is held from a reroll (clash.md v0.57 1.6-2).
@@ -963,18 +1090,12 @@ const KC_RULES = (function (D) {
     // Items (items.md v0.34 4, clash.md v0.36 1-3): a potion or a coating is used in its place in the order, taking buffSec like a buff;
     // it works as it is finished. A used item is gone; one whose turn never comes (the duel over) stays.
     // The concentration buff on now, if any (skills 3.2): a new one replaces it (the screen logs which, duel-screen v0.60 19-3.13).
-    const concOf = f => (st.turn <= f.awakeUntil ? 'awaken' : st.turn <= f.rageUntil ? 'rage' : st.turn <= f.focusUntil ? 'focus' : null);
     const pAt = [...(st.p.itemAt || [])], spend = (f, a) => { const i = slotOfItem(f.items, f === st.p ? pAt : [], a); if (i >= 0) f.items[i] = null; }; // its slot stays, empty
     const useItem = async a => {
       const p = st.p, ev = { type: 'item', who: 'p', act: a };
       if (A[a].apGain) { const before = p.ap; p.ap = Math.min(p.maxAp, p.ap + (surgeGains.shift() ?? A[a].apGain)); ev.apGain = p.ap - before; held(); }
-      else if (A[a].turns && A[a].item === 'potion') { const was = concOf(p); if (was && was !== a) ev.replaced = was; p.focusUntil = p.rageUntil = 0; ev.until = p.awakeUntil = st.turn + A[a].turns - 1; p.exhausted = false; } // 각성: a concentration buff, ends focus / rage (skills 3.1~2); again, counted anew; lifts exhaustion
-      else if (A[a].item === 'potion') {
-        const h = A[a].heal, before = p.hp;
-        ev.dice = rollDice(ctx, h.dice, h.sides);
-        p.hp = Math.min(p.maxHp, p.hp + ev.dice + h.add); // never above max, no hold roll
-        ev.heal = p.hp - before; ev.hp = p.hp;
-      } else ev.until = p.coatUntil = st.turn + A[a].turns - 1; // used again: counted anew
+      else if (A[a].heal) recover(p, A[a].heal, ctx, ev);
+      else grant(p, st.turn, a, ev);
       await ctx.emit(ev);
     };
 
@@ -990,13 +1111,16 @@ const KC_RULES = (function (D) {
     const isAtk = a => !!a && A[a].kind === 'attack';
     const applyBuff = async (w, act) => {
       // 겨누기 and 도발 are no concentration buffs (prototype-duel 9): they end nothing and roll no hold.
-      if (act === 'aim') { const until = st[w].aimUntil = st.turn + A.aim.turns - 1; await ctx.emit({ type: 'buff', who: w, act, until }); return; }
-      if (act === 'taunt') { st[w === 'p' ? 'e' : 'p'].tauntTurn = st.turn + 1; await ctx.emit({ type: 'buff', who: w, act, until: st.turn + 1 }); return; }
-      const f = st[w], until = st.turn + A[act].turns - 1, replaced = concOf(f);
-      f.focusUntil = f.rageUntil = 0; // one concentration buff at a time (skills 3.2): focus, rage and 각성
-      if (f.awakeUntil >= st.turn) { f.awakeUntil = 0; f.exhausted = true; f.awakeLost = st.turn; } // 각성 ended early: exhausted from this turn
-      f[act === 'rage' ? 'rageUntil' : 'focusUntil'] = until;
-      await ctx.emit({ type: 'buff', who: w, act, until, ...(replaced && replaced !== act && { replaced }) });
+      if (A[act].control) {
+        // One order for the next turn. Reapplying it neither stacks nor extends it.
+        const turn = st.turn + 1;
+        st[w === 'p' ? 'e' : 'p'].control = { ...A[act].control, turn };
+        await ctx.emit({ type: 'buff', who: w, act, until: turn });
+        return;
+      }
+      const ev = { type: 'buff', who: w, act, until: undefined };
+      grant(st[w], st.turn, act, ev);
+      await ctx.emit(ev);
       if (w === 'p') await awakeDrop(); // replaced by focus or rage: as by a hold roll (6.4-1-1)
     };
     // walked: how far each side has walked in for its current action (lunge damage).
@@ -1010,13 +1134,14 @@ const KC_RULES = (function (D) {
       const x = w === 'p' && later.find(y => y.act === act); if (x) { later.splice(later.indexOf(x), 1); f.ap -= x.ap; held(); } // its AP as it starts (items.md 2.1-2)
       if (A[act].perDuel) f.used[act] = (f.used[act] || 0) + 1;
       began[w] = { con: isAtk(act) ? conHitOf(f) : 0 };
-      if (isAtk(act)) f.conHit = false; // the turn's first attack, landed or not
+      if (isAtk(act)) spendReward(f, 'attack'); // the turn's first attack, landed or not
       if (A[act].item) spend(f, act); // provisional: one never reached because the duel ended stays (items.md open question)
-      const hatchet = act === 'hatchet' || (w === 'e' && act === 'ranged'); // the enemy's ranged attack throws one (items.md v0.16 1.2-1)
-      const carried = G[act] && act; // a weapon from an item slot lies there like a hand axe (items.md 4)
-      if (k || hatchet || carried) { const a = axis(st), s = w === 'p' ? 1 : -1; f.thrown = { key: k || carried || 'hatchet', weapon: k ? f[k] : carried ? weaponOf({ k: act }) : D.fighters.enemy.ranged, dir: { x: a.x * s, z: a.z * s } }; }
+      const thrown = thrownSource(f, act, w === 'e');
+      if (!thrown) return;
+      const a = axis(st), s = w === 'p' ? 1 : -1;
+      f.thrown = { ...thrown, dir: { x: a.x * s, z: a.z * s } };
       if (k) delete f[k];
-      if (hatchet && w === 'e') f.hatchets--;
+      if (w === 'e' && f.ammo?.action === act) f[f.ammo.count]--;
     };
     // A thrown weapon lands behind its target, the way it was thrown, once its action is over, hit or not; the wall stops it (items.md v0.13 3.3).
     // Batted aside or blocked, it lands throwDeflectM beside whoever did it instead, on the flight's right: the side the screen bats it to (v0.17 3.3).
@@ -1026,7 +1151,7 @@ const KC_RULES = (function (D) {
       const f = st[w], floor = st.p.fallen;
       if (!f.thrown) return;
       const { key, weapon, dir, deflected, hit } = f.thrown, t = { key, weapon, pos: st[w === 'p' ? 'e' : 'p'].pos };
-      if (hit && f.recall && !itemOf(key)) t.recall = true; // 귀환의 사슬 (8.8), worn weapons only (items.md 4.5)
+      if (hit && WEAPON_KEYS.includes(key)) triggerGear(f, 'wornHit', t); // 귀환의 사슬 (8.8), worn weapons only (items.md 4.5)
       if (itemOf(key)) for (let n = 1; floor.some(x => x.key === t.key) || t.key === key; n++) t.key = key + n;
       if (deflected) slide(t, { x: -dir.z, z: dir.x }, R.throwDeflectM);
       else if (hit) slide(t, { x: -dir.x, z: -dir.z }, R.throwHitM);
@@ -1052,9 +1177,9 @@ const KC_RULES = (function (D) {
     };
     // An action that is no attack: a buff or picking up.
     const mend = async (w, act) => { // 회복 (prototype-duel v0.42 8): no buff, no hold roll
-      const f = st[w], h = A[act].heal, dice = rollDice(ctx, h.dice, h.sides), before = f.hp;
-      f.hp = Math.min(f.maxHp, f.hp + dice);
-      await ctx.emit({ type: 'item', who: w, act, dice, heal: f.hp - before, hp: f.hp });
+      const ev = { type: 'item', who: w, act };
+      recover(st[w], A[act].heal, ctx, ev);
+      await ctx.emit(ev);
     };
     const apply = (w, act) => (A[act].kind === 'pickup' ? pickUp(act) : A[act].kind === 'heal' ? mend(w, act) : isFree(act) ? useItem(act) : applyBuff(w, act));
     // Picking up against an attack (items.md v0.20 3.5, clash.md v0.27 1.11-1): both start at once. A walking attacker chases the
@@ -1240,9 +1365,10 @@ const KC_RULES = (function (D) {
       const f = st[w];
       if (!f.bleed || st.over) continue;
       f.bleed--;
-      const rolled = rollDice(ctx, A.rend.bleed.dice, A.rend.bleed.sides), tc = takeCut(f, rolled, ctx), roll = Math.max(0, rolled - tc); // roll: what is taken (8.10-1)
+      const bleed = A[f.bleedSource || 'rend'].bleed;
+      const rolled = rollDice(ctx, bleed.dice, bleed.sides), cut = {}, roll = reduceTaken(f, rolled, ctx, cut); // roll: what is taken (8.10-1)
       f.hp = Math.max(0, f.hp - roll);
-      await ctx.emit({ type: 'bleed', who: w, roll, ...(tc && { rolled, takenCut: tc }), left: f.bleed, tgtHp: f.hp });
+      await ctx.emit({ type: 'bleed', who: w, roll, ...(cut.takenCut && { rolled, ...cut }), left: f.bleed, tgtHp: f.hp });
       await holdCheck(st, w, roll, ctx);
       checkOver(st);
     }
@@ -1338,7 +1464,7 @@ const KC_RULES = (function (D) {
     };
   }
 
-  return { recallBack, apLine, costBonus, healAmount, hitTurnDeg, sideKeepDeg, wallWay, clearTurn, backChance, turnWay, turnEase, hitTurnSecOf, walkAt, pushBack, turn, seededRand, newDuel, foeAt, winHeal, coinSpots, canPrep, startPrep, endPrep, usePrep, putItem, wearFloor, newRun, packRun, readRun, enterRoom, rollShop, buy, reroll, rerollPrice, heal, sell, skillsOf, syncSkills, unslotSkill, slotSkill, moveSkill, placeSkill, fits, swapSlots, slotKeys, keepItems, wear, itemOf, resaleOf, unequip, equip, applyBuild, rewardOf, priceOf, rewardCards, takeReward, nextSection, statsOf, kindOf, hasRoom, weaponOf, playerMaxHp, enemyActs, clashQueues, startTurn, availableActions, basicActions, apCost, costOf, canChoose, enemyChances, enemyRestChances, enemyChoose, inRange, clash, qteSpec, qteJudge, qteZoneStart,
+  return { damageOf, weaponActions, buildStats, active, concentrationOf, source, saveOf, recallBack, apLine, costBonus, healAmount, hitTurnDeg, sideKeepDeg, wallWay, clearTurn, backChance, turnWay, turnEase, hitTurnSecOf, walkAt, pushBack, turn, seededRand, newDuel, foeAt, winHeal, coinSpots, canPrep, startPrep, endPrep, usePrep, putItem, wearFloor, newRun, packRun, readRun, enterRoom, rollShop, buy, reroll, rerollPrice, heal, sell, skillsOf, syncSkills, unslotSkill, slotSkill, moveSkill, placeSkill, fits, swapSlots, slotKeys, keepItems, wear, itemOf, resaleOf, unequip, equip, applyBuild, rewardOf, priceOf, rewardCards, takeReward, nextSection, statsOf, kindOf, hasRoom, weaponOf, playerMaxHp, enemyActs, clashQueues, startTurn, availableActions, basicActions, apCost, costOf, canChoose, enemyChances, enemyRestChances, enemyChoose, inRange, clash, qteSpec, qteJudge, qteZoneStart,
            itemsAfter, heldAfter, armedFor, applyQteMultiplier, damageRange, resolveTurn, predictRows, dist, setDist, slide, tieKnockback };
 })(typeof KC_DATA !== 'undefined' ? KC_DATA : require('./data.js'));
 // Fail loudly when data.js is missing values this code needs (e.g. a stale cached copy). Called by the screen at start and by check.js.
@@ -1351,6 +1477,46 @@ KC_RULES.checkData = function (D) {
     for (const s of ['str', 'dex', 'con', 'int']) num(f.stats && f.stats[s], `fighters.${k}.stats.${s}`);
   }
   for (const [k, a] of Object.entries(D.actions || {})) { if (k === 'fist') { num(a.dice, 'actions.fist.dice'); num(a.sides, 'actions.fist.sides'); continue; } num(a.cost, `actions.${k}.cost`); num(a.ap, `actions.${k}.ap`); } // 맨손 is a row of numbers, not an action
+  for (const [key, f] of Object.entries(D.fighters || {})) {
+    for (const id of f.actions || []) if (!D.actions[id]) bad.push('fighters.' + key + '.actions.' + id);
+    for (const [id, weight] of Object.entries(f.skillWeights || {}))
+      if (D.actions[id]?.intent !== 'skill' || !Number.isFinite(weight) || weight < 0) bad.push('fighters.' + key + '.skillWeights.' + id);
+  }
+  const triggerUses = { evade: ['restoreAp', 'dexClash'], guard: ['attack'], wornHit: ['returnWeapon'], pushedWall: ['wallDamage'] };
+  for (const [id, rule] of Object.entries(D.gearTriggers || {})) {
+    if (!triggerUses[rule.trigger]?.includes(rule.use) || !['once', 'sum'].includes(rule.stack) ||
+        (rule.require && D.actions[rule.require]?.kind !== 'defend') ||
+        (['dexClash', 'attack'].includes(rule.use) !== !!rule.flag)) bad.push('gearTriggers.' + id);
+  }
+  const diceOk = d => Number.isInteger(d.dice) && d.dice > 0 && Number.isInteger(d.sides) && d.sides > 0;
+  for (const [k, a] of Object.entries(D.actions || {})) {
+    const path = 'actions.' + k;
+    if (a.status === 'oil' && !a.coat || a.status === 'rage' && !Number.isFinite(a.damageBonus) ||
+        a.status === 'focus' && !Number.isFinite(a.clashBonus) ||
+        a.status === 'awaken' && ![a.costAdd, a.clashBonus, a.exhaust?.clashBonus].every(Number.isFinite) ||
+        a.status !== 'awaken' && (a.exhaust || a.costAdd != null)) bad.push(path + '.status');
+    if (a.bleed && (!Number.isInteger(a.bleed.turns) || a.bleed.turns < 1)) bad.push(path + '.bleed.turns');
+    if (a.save && (!Number.isFinite(a.save.push) || a.save.push <= 0)) bad.push(path + '.save.push');
+    if (['buff', 'item', 'heal'].includes(a.kind)) {
+      const types = [a.control, a.status, a.heal, a.apGain].filter(Boolean);
+      if (types.length !== 1 || (a.kind === 'heal' && !a.heal) || (a.kind === 'buff' && !(a.status || a.control))) bad.push(path + '.effect');
+      if (a.status ? !Object.hasOwn(D.statuses || {}, a.status) || !Number.isInteger(a.turns) || a.turns < 1 : a.turns != null) bad.push(path + '.turns');
+    }
+    if (a.status && (!D.statuses?.[a.status]?.until || !['buff', 'item'].includes(a.kind))) bad.push(path + '.status');
+    if (a.control) {
+      const forced = D.actions[a.control.force];
+      if (a.kind !== 'buff' || !forced || (!Number.isInteger(forced.cost) || forced.cost <= 0) || !['attack', 'defend', 'evade'].includes(forced.kind)) bad.push(path + '.control.force');
+    }
+    if (a.heal?.add != null && !Number.isFinite(a.heal.add)) bad.push(path + '.heal.add');
+    const sv = KC_RULES.saveOf(a);
+    if (sv && (a.kind !== 'attack' || !Object.hasOwn(D.fighters.player.stats, sv.stat) || !Number.isFinite(sv.base) || [a.save, a.bleed, a.daze].filter(Boolean).length !== 1)) bad.push(path + '.save');
+    for (const prop of ['heal', 'damage', 'coat', 'bleed']) if (a[prop] && !diceOk(a[prop])) bad.push(path + '.' + prop);
+  }
+  for (const [id, g] of Object.entries(D.gear || {})) {
+    for (const prop of ['fire', 'takenCut', 'meleeCut']) if (g[prop] && !diceOk(g[prop])) bad.push('gear.' + id + '.' + prop);
+    if (g.slot === 'weapon' && !diceOk(g)) bad.push('gear.' + id + '.dice');
+    if (g.skill && !D.actions[g.skill]) bad.push('gear.' + id + '.skill');
+  }
   for (const k of ['apGain', 'arenaRadius', 'startDistance', 'clashLoserDamage', 'hitPush', 'shoveMin', 'shoveMax', 'shovePerStr', 'wallBendM', 'wallBendDeg', 'rangedDisadvantage', 'itemSlots', 'holdMinTarget', 'evadeMargin', 'evadeSideM', 'tiePush', 'rerollAp', 'throwDice', 'throwSpeed', 'throwFallPerStr', 'throwHitM', 'throwDeflectM', 'buffSec', 'shotSpeed']) num(D.rules && D.rules[k], `rules.${k}`);
   for (const s of D.section?.foes || [{}]) for (const g of Object.keys(D.enemyGrades || {})) if (!D.fighters?.[s[g]]) bad.push(`section.foes ${g}`);
   num(D.rules?.moveSpeed?.base, 'rules.moveSpeed.base');

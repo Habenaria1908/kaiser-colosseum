@@ -265,7 +265,9 @@
   .die .pair { position:absolute; left:50%; bottom:100%; transform:translateX(-50%); padding:0 4px; border-radius:4px; background:var(--hide2); color:var(--ink); font-size:13px; white-space:nowrap; } /* ranged disadvantage: both d20, the dropped one struck out */
   .die .pair:empty { display:none; }
   .die .near { position:absolute; right:100%; top:50%; transform:translate(-4px,-50%); width:22px; height:22px; padding:2px; border:2px solid var(--ink); border-radius:6px; background:var(--hide2); display:none; pointer-events:auto; } /* ranged disadvantage: the two stood close (duel-screen 22-15.7) */
-  .die .near.on { display:block; } .die .near svg { width:100%; height:100%; display:block; fill:var(--ink); }
+  .die .near.on { display:block; }
+  .die .near.dazed { background-image:url(assets/icons/dark/headbutt.png); background-position:center; background-repeat:no-repeat; background-size:contain; }
+  .die .near.dazed svg { display:none; } .die .near svg { width:100%; height:100%; display:block; fill:var(--ink); }
   /* d20 face: ink hexagon with a sand (gold when it wins) hexagon inside */
   .die .face { position:relative; z-index:0; width:40px; height:44px; display:grid; place-items:center; font-size:20px; padding-top:2px; }
   .die .face::before, .die .face::after { content:''; position:absolute; z-index:-1; inset:0; background:var(--ink);
@@ -525,6 +527,7 @@
   .note kbd { position:absolute; left:calc(100% + 10px); bottom:0; background:rgba(20,14,10,.8); color:#f3e6c8; border:1px solid #bfa77a; border-radius:4px; padding:2px 8px; font:inherit; } .note kbd i { font-style:normal; }
   #qteDim { position:fixed; inset:0; z-index:4; display:none; background:rgba(0,0,0,.62); pointer-events:none; } #qteDim.on { display:block; } body:has(#qteDim.on) :is(#qte, #hint) { z-index:5; } /* the first QTE: only the ring, its window and the result stay bright (stage-screens.md 4.1-4) */
   #hint.qte { bottom:auto; transform:none; } #hint.qte::before { content:''; position:absolute; left:-9px; top:50%; margin-top:-8px; border:8px solid transparent; border-left:0; border-right-color:#c9a14a; } #hint .lmb { position:absolute; left:calc(100% + 10px); bottom:0; line-height:0; } #hint .lmb img { width:26px; height:34px; }
+  #hint.qte.left::before { left:auto; right:-9px; transform:rotate(180deg); } #hint.qte.left .lmb { left:auto; right:calc(100% + 10px); }
   #hint .sent { font-size:17px; } #hint .sent u { text-decoration:none; font-weight:bold; } #hint .sent small, #hint small.sub { display:block; margin-top:4px; font-size:15px; color:rgba(243,230,200,.75); } #hint .sent .ic, #hint small.sub .ic { width:20px; height:20px; vertical-align:-4px; margin:0 2px; } #hint .sent .g { color:#6cc055; } #hint .sent .y { color:#f4c22e; } #hint .sent .l { color:#d9bf8a; }
   #qteRes { position:absolute; left:50%; bottom:100%; transform:translateX(-50%); font-size:34px; white-space:nowrap; -webkit-text-stroke:6px #3a2114; paint-order:stroke fill; }
   #hint .hr { display:grid; grid-template-columns:auto auto; justify-content:start; gap:1.4em 14px; } #hint .hr b { color:rgba(243,230,200,.6); font-weight:normal; } #hint .hr u { text-decoration:none; margin-right:8px; } #hint .w { color:#7fc97a; } #hint .l { color:#f0705a; }
@@ -705,14 +708,14 @@
 </head>
 <body class="public">
 <div id="title" class="on"><div id="tArt"></div><div class="gname">KAISER COLOSSEUM</div><div class="tbody">
-  <div id="tLoad"><i></i></div><div id="tFail" hidden>받지 못했습니다</div><button id="tRetry" class="mbtn red" hidden>다시 시도</button>
+  <div id="tLoad"><i></i></div><div id="tFail" hidden>게임을 불러오지 못했습니다</div><button id="tRetry" class="mbtn red" hidden>다시 시도</button>
 </div><div id="tRow" hidden><button id="tNew" class="mbtn red">새 게임</button><div id="tGoBox"><button id="tGo" class="mbtn">이어하기</button></div><button id="tCred" class="mbtn">크레딧</button></div>
 <div id="tContWin" hidden><div class="box"><div id="tContText"></div><div class="tb"><button id="tCCancel" class="mbtn">취소</button><button id="tCGo" class="mbtn red">이어하기</button></div></div></div>
 <div id="tNewWin" hidden><div class="box"><div class="tg"><span>튜토리얼</span><button id="tTut" class="tog on"><i></i><b>켜짐</b></button></div><div id="tLose">현재 진행 상황이 사라집니다</div><div class="tb"><button id="tCancel" class="mbtn">취소</button><button id="tStart" class="mbtn red">시작</button></div></div></div><div id="tCredits" hidden><div class="box"><b>효과음</b><p>Designed by Bluezone Corporation<br><span>www.bluezone-corporation.com</span></p><button id="tClose" class="mbtn">닫기</button></div></div></div>
 <div id="mouseHelp"><img src="assets/ui/mouse_left.png" alt=""><span>이동/선택</span><img src="assets/ui/mouse_right.png" alt="" onerror="this.remove()"><span>취소</span></div>
 <div id="qteDim"></div>
 <div id="hint"></div>
-<div id="spot"></div><div id="floorHint" class="note">바닥의 물건은 줍기로 주울 수 있습니다.</div><div id="hallHint" class="note">입장하기 전에 강화를 써 둘 수 있습니다.</div>
+<div id="spot"></div><div id="floorHint" class="note">바닥에 떨어진 물건을 주우려면 ‘줍기’를 고르세요.</div><div id="hallHint" class="note">입장 전에 강화 스킬이나 아이템을 쓸 수 있습니다.<br>복도에서 쓴 행동 코스트만큼 첫 턴의 코스트가 줄어듭니다.</div>
 <div id="loot">
   <div id="lRing"><b></b></div><div id="lGold"><i class="coin"></i> <span></span></div><div id="lItems"></div>
   <div id="lDoor"><i></i><i></i></div><button id="lOut" class="mbtn red" tabindex="-1">나가기</button>
@@ -767,20 +770,20 @@
 
 
 <div id="settings"><div class="sbox"><b>설정</b>
-  <button id="sndBtn" title="M으로도 켜고 끈다">소리<span class="v">‹ 켜짐 ›</span></button>
-  <button id="modeBtn" title="적 행동 공개 방식">공개 방식<span class="v">‹ A ›</span></button>
+  <button id="sndBtn" title="M 키로 소리를 켜거나 끌 수 있습니다.">소리<span class="v">‹ 켜짐 ›</span></button>
+  <button id="modeBtn" title="행동 선택 중 적 의도 표시 설정">적 의도<span class="v">‹ 표시 ›</span></button>
   <button id="logBtn" aria-expanded="false">기록<span class="v">›</span></button>
   <div id="logBody" class="folded"></div>
   <hr>
   <small class="tag">시험용</small>
-  <button id="buffDemo" title="시험용: 거리 4m, 특수 코스트 2를 채운 새 결투 (집중을 바로 써 보기)">버프 예시<span class="v">›</span></button>
-  <button id="restart" title="새 런: 1섹션의 방부터, 골드·장비·체력 처음대로">처음부터<span class="v">›</span></button>
+  <button id="buffDemo" title="적과 4m 떨어진 상태에서 AP 2로 결투를 시작합니다.">정신 집중 연습<span class="v">›</span></button>
+  <button id="restart" title="골드, 장비, 체력을 초기화하고 첫 섹션의 방에서 시작합니다.">처음부터<span class="v">›</span></button>
 </div></div>
 <div id="keys">
   <div>
     <button id="kOk" class="keycell"><kbd>Space</kbd><span id="okWord">열기</span></button>
     <button id="kGo" class="keycell"><kbd>Enter</kbd>턴 시작</button>
-    <button id="clear" class="keycell" aria-label="다시 고르기" data-hint="다시 고르기"><kbd>Backspace</kbd><img src="assets/icons/undo.png" alt=""></button>
+    <button id="clear" class="keycell" aria-label="행동 선택 모두 취소" data-hint="행동 선택 모두 취소"><kbd>Backspace</kbd><img src="assets/icons/undo.png" alt=""></button>
     <button id="undo1" class="keycell"><span class="mouse" title="마우스 오른쪽 버튼"></span>취소</button>
     <span id="kRe" class="keycell"><kbd>R</kbd>다시 굴리기</span>
     <span id="kPass" class="keycell"><kbd>Space</kbd>넘어가기</span>

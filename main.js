@@ -2,7 +2,7 @@
 // World units are metres, same as the rules.
 function showFatal(msg) {
   const el = document.getElementById('fatal');
-  el.textContent = `프로토타입을 시작할 수 없습니다.\n\n${msg}\n\n강력 새로고침(Ctrl+F5)을 하거나 python .Proto/serve.py 로 띄워 주세요.`;
+  el.textContent = `프로토타입을 시작할 수 없습니다.\n\n${msg}\n\nCtrl+F5로 새로고침하거나 python .Proto/serve.py 명령으로 서버를 실행해 주세요.`;
   el.style.display = 'block';
 }
 
@@ -94,16 +94,6 @@ const uiPx = n => n * Math.min(innerWidth / 1920, innerHeight / 1080);
   const THREE = await import('three');
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   const D = KC_DATA, R = KC_RULES, A = D.actions;
-  // shortcut: the committed rules.js and data.js lack these (the uncommitted ones have them); the same answers from the committed fields. Drop once those are committed.
-  { const UNTIL = { focus: 'focusUntil', rage: 'rageUntil', awaken: 'awakeUntil', oil: 'coatUntil' }, P = D.fighters.player;
-    D.gearTriggers ??= { evadeAp: { trigger: 'evade', use: 'restoreAp', stack: 'sum' }, evadeAdv: { trigger: 'evade', flag: 'dexAdv', use: 'dexClash', stack: 'once' }, guardCon: { trigger: 'guard', require: 'defend', flag: 'conHit', use: 'attack', stack: 'sum' }, recall: { trigger: 'wornHit', use: 'returnWeapon', stack: 'once' }, wallDice: { trigger: 'pushedWall', use: 'wallDamage', stack: 'sum' } };
-    D.statuses ??= { focus: { until: 'focusUntil', concentration: true }, rage: { until: 'rageUntil', concentration: true }, awaken: { until: 'awakeUntil', concentration: true, exclusive: true }, oil: { until: 'coatUntil' } };
-    R.weaponActions ??= a => (A[a]?.perWeapon ? [a, a + '2'] : [a]);
-    R.damageOf ??= (f, act) => { const t = A[act].throws && f.thrown?.weapon; return t ? { dice: t.dice * D.rules.throwDice, sides: t.sides, stat: 'str' } : A[act].damage || f[A[act].weapon]; };
-    R.saveOf ??= a => a.save || (a.bleed && { stat: 'con', base: a.bleed.base }) || a.daze;
-    R.active ??= (f, k, t) => (f[UNTIL[k]] || 0) >= t && t > 0;
-    R.concentrationOf ??= (f, t) => ['awaken', 'rage', 'focus'].find(k => R.active(f, k, t));
-    R.buildStats ??= run => { const sum = k => run.trinkets.filter(Boolean).reduce((n, t) => n + (D.gear[t.k]?.[k] || 0), 0); return { stats: R.statsOf(run), maxHp: R.playerMaxHp(run), maxAp: Math.max(0, P.maxAp + sum('maxAp')), cost: P.costPerTurn + sum('cost') }; }; }
   const $ = id => document.getElementById(id);
   // Only the pointed-at square lights, or the keyboard cursor's once an arrow key moved it (room-screen 11-8, duel-screen 22-21):
   // body.kbcur from an arrow key until the mouse moves; every board or turn opens without it. Captured first, before any handler stops the key.
@@ -792,7 +782,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
   }
 
   // Dust (duel.md v0.167 8-2-5-4, 8-2-6): puffs left behind a shoved figure's feet, one burst where it hits the wall. Look and times from the
-  // approved demo (assets/ref/shove_dust_draft.html): side in figure heights from..to, sec, and the moment it starts to fade.
+  // approved demo (assets/_drafts/shove_dust_draft.html): side in figure heights from..to, sec, and the moment it starts to fade.
   const DUST = { feet: { from: D.fx.dustFeetFrom, to: D.fx.dustFeetTo, sec: D.fx.dustFeetSec, fade: D.fx.dustFeetFade, at: parts.fx.dustFeet.center }, wall: { from: D.fx.dustWallFrom, to: D.fx.dustWallTo, sec: D.fx.dustWallSec, fade: D.fx.dustWallFade, at: parts.fx.dustWall.center } }, DUST_EVERY = D.fx.dustEverySec;
   const dusts = [];
   for (const d of Object.values(DUST)) d.geo = new THREE.PlaneGeometry(1, 1).translate(0.5 - d.at[0] / 512, d.at[1] / 512 - 0.5, 0);
@@ -1496,23 +1486,27 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     bash: () => `${dmg('bash')}. ${SHOVED()}`,
     // Section clear actions (prototype-duel 9).
     strike: () => `장착한 근접 무기로 친다. 피해 주사위 ${A.strike.extraDice}개 더, 이 행동의 합 보정 −${-A.strike.clashMod}.`,
-    headbutt: () => `${dmg('headbutt')}. 맞은 적이 ${STAT[R.saveOf(A.headbutt).stat]} 내성에 실패하면 다음 턴 모든 합에 불리 보정.`,
+    headbutt: () => `${dmg('headbutt')}. 맞은 적이 ${STAT[R.saveOf(A.headbutt).stat]} 내성에 실패하면 다음 턴의 모든 합에 불리 보정.`,
   };
   // Description boards (duel-screen 22-38, skill kc-tooltip): name, kind, how long, a rule, what it does, then the band.
   // The terms: only these words are gold and underlined. What every action shares (합, 행동 코스트, AP) has no card (11, 14); 합 보정 has one now (22-40.6).
   const saveBases = [...new Set(Object.values(A).map(R.saveOf).filter(Boolean).map(s => s.base))];
   const TERM = {
-    '유리 보정': { rows: () => [['합을 겨룰 때 1d20을 두 번 굴려 높은 쪽을 쓴다.']] }, '불리 보정': { rows: () => [['합을 겨룰 때 1d20을 두 번 굴려 낮은 쪽을 쓴다.']] },
-    집중: { rows: () => [['집중 효과는 한 번에 하나만 유지할 수 있다.'], ['다른 집중 효과를 쓰면 이전 효과가 끝난다.'], ['피해를 받은 경우', '1d20을 굴려 건강 수치를 더한다.', `합계가 받은 피해의 절반(최소 ${D.rules.holdMinTarget}) 이상이면 집중을 유지한다.`]] },
-    밀침: { rows: () => [['공격에 맞은 쪽이 뒤로 밀려난다.'], ['벽에 부딪힌 경우', `벽 피해 1d${D.rules.wallDamageDie}`]] },
+    '유리 보정': { rows: () => [['합을 겨룰 때 1d20을 두 번 굴려 더 높은 눈을 쓴다.']] }, '불리 보정': { rows: () => [['합을 겨룰 때 1d20을 두 번 굴려 더 낮은 눈을 쓴다.']] },
+    집중: { rows: () => [['집중 효과는 한 번에 하나만 유지할 수 있다.'], ['다른 집중 효과를 쓰면 이전 효과가 끝난다.'], ['피해를 받은 경우', '1d20을 굴려 건강 수치를 더한다.', `목표치는 받은 피해의 절반이며 최소 ${D.rules.holdMinTarget}이다. 합계가 목표치 이상이면 집중을 유지한다.`]] },
+    밀침: { rows: () => [['공격을 받은 대상이 뒤로 밀려난다.'], ['벽에 부딪힌 경우', `벽 피해 1d${D.rules.wallDamageDie}`]] },
     출혈: { rows: x => [['턴 종료 시', `피해 ${pro(diceOf(x?.bleed || A.rend.bleed))}`, '출혈 피해는 방어하거나 회피할 수 없다.']] }, // only the enemy gets it
     탈진: { turn: '결투 종료까지', big: () => `합 보정 ${bad(sgn(A.awaken.exhaust.clashBonus))}`, rows: () => [] },
     '수비 난이도': { rows: () => [['수비 난이도가 낮을수록 바늘이 천천히 돈다.']] }, // 22-38.14
     // 22-38.14 (2026-12-20, duel-screen v2.33 22-40.6): the two areas show the ring with their colour's span.
-    '합 보정': { rows: () => [['합을 겨룰 때 1d20 결과에 더하는 수치다.']] },
-    '방어 영역': { pic: () => ringPic('#6cc055', 110), rows: () => [['초록색 영역에 바늘을 멈추면 받는 피해가 줄어든다.'], [`방어를 고를 때마다 영역이 ${D.qte.defendCells}칸씩 넓어지고 받는 피해가 더 줄어든다.`]] },
-    '회피 영역': { pic: () => ringPic('#f4c22e', 50), rows: () => [['노란색 영역에 바늘을 멈추면 피해를 받지 않는다.'], [`회피를 고를 때마다 영역이 ${D.qte.evadeCells}칸씩 넓어진다.`]] },
-    내성: { rows: x => [['해로운 효과를 막기 위한 판정이다.'], ['공격받은 쪽은 1d20을 굴려 내성과 같은 이름의 능력치를 더한다.'], [`목표치 = ${R.saveOf(x || {})?.base ?? (saveBases.length === 1 ? saveBases[0] : '기본 목표치')} + 공격자의 힘`], ['합계가 목표치 이상이면 효과를 막는다.']] },
+    '합 보정': { rows: () => [['합을 겨룰 때 1d20을 굴려 나온 값에 더하는 수치다.']] },
+    '방어 영역': { pic: () => ringPic('#6cc055', 110), rows: () => [['초록색 영역에서 바늘을 멈추면 받는 피해가 줄어든다.'], [`방어를 고를 때마다 영역이 ${D.qte.defendCells}칸씩 넓어지고 받는 피해가 더 줄어든다.`]] },
+    '회피 영역': { pic: () => ringPic('#f4c22e', 50), rows: () => [['노란색 영역에서 바늘을 멈추면 피해를 받지 않는다.'], [`회피를 고를 때마다 영역이 ${D.qte.evadeCells}칸씩 넓어진다.`]] },
+    내성: { rows: x => {
+      const save = R.saveOf(x || {}), stat = save ? STAT[save.stat] + ' 수치' : '해당 능력치';
+      return [['해로운 효과를 막기 위한 판정이다.'], [`공격받은 쪽은 1d20을 굴려 ${stat}를 더한다.`],
+        [`목표치 = ${save?.base ?? (saveBases.length === 1 ? saveBases[0] : '기본 목표치')} + 공격자의 힘`], ['합계가 목표치 이상이면 효과를 막는다.']];
+    } },
   };
   // The QTE ring, dark, with one span of `deg` in `col` at its top right (a picture for the area cards).
   function ringPic(col, deg) {
@@ -1543,7 +1537,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     hatchet: { kind: '투척 무기' },
   };
   const saveLabel = a => STAT[R.saveOf(a).stat] + ' 내성 실패 시';
-  const saveResult = a => a.bleed ? `출혈 ${HG} ${a.bleed.turns}턴` : a.daze ? '다음 턴 모든 합에 불리 보정' : `밀침 ${a.save.push}m`;
+  const saveResult = a => a.bleed ? `출혈 ${HG} ${a.bleed.turns}턴` : a.daze ? '다음 턴의 모든 합에 불리 보정' : `밀침 ${a.save.push}m`;
   for (const [key, x] of Object.entries(A)) {
     const { control, status } = x, sv = R.saveOf(x);
     if (x.heal) BOARD[key] = { kind: x.item ? '포션' : '치유', core: () => healOf(key) };
@@ -1563,7 +1557,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
       BOARD[key] = { kind: x.item === 'thrown' ? '투척 아이템' : undefined, rows: (me, foe) => [
         x.shoves && shoveRow(),
         x.dashDamage && dashOf(key, me),
-        x.overrun && [`${foe} 회피 시`, `같은 방향으로 ${x.overrun}m 더 돌진한다.`],
+        x.overrun && [`${foe === '적' ? '적이' : '상대가'} 회피한 경우`, `돌진하던 방향으로 ${x.overrun}m 더 나아간다.`],
         x.clashMod && [`합 보정 ${pro(sgn(x.clashMod), x.clashMod > 0 ? me : !me)}`],
         x.vsDefense && [`이번 턴에 ${me ? '적이' : '상대가'} 방어나 회피를 고른 경우`, `피해 ${pro(`${x.vsDefense}배`, me)}`],
         sv && [`${statIc(sv.stat)} ${saveLabel(x)}`, saveResult(x)],
@@ -1638,7 +1632,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     // 'Ctrl 상세' on the board's top right edge, only with something to see; the board makes room for it (22-38.13).
     t.querySelector('.dchip')?.remove();
     if (full && (act || ks.length || t.querySelector('.dmgF'))) {
-      t.insertAdjacentHTML('beforeend', '<div class="dchip"><kbd>Ctrl</kbd>상세</div>');
+      t.insertAdjacentHTML('beforeend', '<div class="dchip"><kbd>Ctrl</kbd>상세 보기</div>');
       const h = t.lastChild.offsetHeight, y = t.getBoundingClientRect().top, a = t.at.getBoundingClientRect();
       t.style.top = Math.max(8 + h, y >= a.bottom && y - h < a.bottom ? a.bottom + h + 2 : y) + 'px';
     }
@@ -1765,7 +1759,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
       if (k === 'p') hintOn($('pPanel'), ['str', 'dex', 'con', 'int'].map(x => `${STAT[x]} ${f.stats[x]}`).join(', ')); // the enemy's stats are not shown (19-2.7)
     }
     showTurn(); eBoard();
-    $('modeBtn').innerHTML = `공개 방식<span class="v">‹ ${mode} ›</span>`;
+    $('modeBtn').innerHTML = `적 의도<span class="v">‹ ${mode === 'A' ? '표시' : '숨김'} ›</span>`;
     renderPicker();
   }
 
@@ -1928,7 +1922,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     if (shown) { previewOf(shown, false); shown = null; }
     if (!off) el.classList.add('cursor');
     markAxes();
-    $('okWord').textContent = st.over ? '확인' : cur.zone === 'picked' ? '빼기' : cur.zone === 'go' ? '턴 시작' : '담기';
+    $('okWord').textContent = st.over ? '확인' : cur.zone === 'picked' ? '선택 취소' : cur.zone === 'go' ? '턴 시작' : '행동 추가';
     keyGuide(); // first: the tip is placed against the key guide as it now stands (22-5)
     if (!off && cur.zone === 'bar') { shown = el.dataset.key; if ((tipOk || el.matches(':hover')) && !(prep && prep.quiet)) showTip(G[shown] ? thingTip({ k: shown }, carriedAs(shown)) : tipHtml(shown, st.p), el, 'bar'); /* an arrow key moved it, or the mouse is on it (22-9.1) */ else if (!byMouse) $('tip').classList.remove('on'); previewOf(shown, true); }
     else if (!byMouse) $('tip').classList.remove('on');
@@ -2058,7 +2052,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
   function pickupMenu() {
     return st.p.fallen.filter(t => !picks.includes('pickup_' + t.key)).sort((a, b) => way(a) - way(b)).map(t => {
       const a = 'pickup_' + t.key, acts = [...picks, a], item = isAxe(t.key), dim = !R.canChoose(st.p, acts);
-      return { target: t, label: thingName({ k: item ? R.itemOf(t.key) : gearAt(t.key) }) + (item ? ', 아이템 칸으로' : ', 손으로'), dim,
+      return { target: t, label: thingName({ k: item ? R.itemOf(t.key) : gearAt(t.key) }) + (item ? ' (아이템 칸에 넣기)' : ' (다시 장착)'), dim,
         tip: dim && item && !R.itemsAfter(st.p, acts) ? '아이템 칸이 가득 찼다.' : tipHtml(a, st.p),
         on: () => { picks.push(a); renderPicker(); sfx('ok'); } };
     });
@@ -2095,7 +2089,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     const throwWhy = A[k] && R.canChoose(st.p, [...picks, k]) ? '' : A[k] && coinLeft < (A[k].cost || 0) ? '코스트 부족' : A[k] && apLeft < (A[k].ap || 0) ? 'AP 부족' : '';
     return [...(A[k] ? [{ label: G[k].name + ' 투척', dim: !R.canChoose(st.p, [...picks, k]), right: costOf(A[k].cost || 0, A[k].ap || 0, throwWhy), tip: tipHtml(k, st.p), on: () => { picks.push(k); renderPicker(); sfx('ok'); } }] : []),
       ...run[where].map((t, w) => ({ label: equipLabel(where, w, t), dim: !!no(w), right: costOf(A.wear.cost, 0, no(w) === 'cost' ? '코스트 부족' : ''),
-        tip: no(w) === 'picked' ? '선택한 행동을 모두 취소해야 교체할 수 있다.' : no(w) === 'floor' ? '이 칸의 무기가 바닥에 떨어져 있다.' : compareTip(t, { k }), on: () => {
+        tip: no(w) === 'picked' ? '선택한 행동을 모두 취소해야 교체할 수 있다.' : no(w) === 'floor' ? '무기가 바닥에 있어 교체할 수 없다.' : compareTip(t, { k }), on: () => {
           R.wear(st, run, i, where, w, picks);
           if (where === 'weapons') grab(k);
           pred.key = ''; sfx('ok'); log(`플레이어, ${G[k].name} 장착`); hud();
@@ -2121,8 +2115,8 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     const [coinBox, gemBox] = $('pAp').children;
     // The two groups' boards, the action board's shape (duel-screen v2.33 22-40.2); the AP gain is the sheet's.
     const resBoard = (el, name, pic, lines) => { if (el.tabIndex < 0) el.tabIndex = 0; el.dataset.hint = name; hover(el, () => showTip(board({ name, kind: '', pic, rows: lines.map(l => [l]) }), el, 'near')); };
-    resBoard(coinBox, '행동 코스트', '<i class="coin cost"></i>', ['행동을 고를 때 쓴다.', '복도에서 쓴 만큼 첫 턴의 행동 코스트가 줄어든다.', '매 턴 가득 차며 남은 코스트는 다음 턴으로 넘어가지 않는다.']);
-    resBoard(gemBox, 'AP', '<i class="gem"></i>', ['정신 집중을 쓰거나 합에서 주사위를 다시 굴릴 때 필요하다.', '복도에 들어서면 가득 찬다.', `2턴부터 매 턴 ${D.rules.apGain}씩 회복한다.`]);
+    resBoard(coinBox, '행동 코스트', '<i class="coin cost"></i>', ['행동을 고를 때 쓴다.', '복도에서 쓴 만큼 첫 턴의 행동 코스트가 줄어든다.', '매 턴 코스트가 다시 채워진다. 남은 코스트는 다음 턴으로 넘어가지 않는다.']);
+    resBoard(gemBox, 'AP', '<i class="gem"></i>', ['정신 집중을 쓰거나 합에서 주사위를 다시 굴릴 때 필요하다.', '복도에 들어서면 가득 찬다.', `두 번째 턴부터 매 턴 AP를 ${D.rules.apGain}씩 회복한다.`]);
     if ($('tip').at && !$('tip').at.isConnected) $('tip').classList.remove('on'); // its element was redrawn under the cursor: no mouseleave will come (22-3)
     // Cost preview (18-2.3): while a cell is pointed at or under the cursor, the coins and gems it would spend blink, after the ones already planned.
     const preview = (a, on) => {
@@ -2170,7 +2164,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
       me.className = 'cell me' + (a ? '' : ' none') + (a && ln.ahead && ord.cut ? ' used' : '') + (ln.crackp ? ' crack' : ''); // cancelled with a pickup (20-3.7)
       if (a) {
         me.innerHTML = icon(a);
-        hintOn(me, busy ? nameOf(a) : `${nameOf(a)} — 눌러서 빼기`);
+        hintOn(me, busy ? nameOf(a) : `${nameOf(a)} — 눌러서 취소`);
         if (!busy) { const pi = picks.indexOf(a, from); from = pi + 1; me.dataset.key = 'mine:' + pi; me.onclick = () => { picks.splice(pi, 1); renderPicker(); sfx('cancel'); }; }
       }
       const en = enemyCell(ln.e);
@@ -2189,14 +2183,14 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
       row.innerHTML = '<em></em>';
       if (d) {
         me.className = 'cell me'; me.innerHTML = icon(d.a);
-        hintOn(me, busy ? nameOf(d.a) : `${nameOf(d.a)} — 눌러서 빼기`);
+        hintOn(me, busy ? nameOf(d.a) : `${nameOf(d.a)} — 눌러서 취소`);
         if (!busy) { me.dataset.key = 'def:' + i; me.onclick = () => { picks.splice(d.i, 1); renderPicker(); sfx('cancel'); }; }
       }
       row.append(me, ...(defE[i] ? [enemyCell(defE[i].a, defE[i].used)] : []));
       defs.appendChild(row);
     }
     if (resting()) { // where its defenses would stand (22-36.1)
-      const en = document.createElement('span'); en.className = 'cell en'; en.innerHTML = `<img src="${iconDir()}intent_weary.png" alt="">`; hintOn(en, '무기력', '이번 턴에는 행동하지 않는다.<br>행동을 강제하는 효과도 무시한다.');
+      const en = document.createElement('span'); en.className = 'cell en'; en.innerHTML = `<img src="${iconDir()}intent_weary.png" alt="">`; hintOn(en, '무기력', '이번 턴은 쉰다.<br>행동을 강제하는 효과도 무시한다.');
       if (!defs.firstChild) { defs.innerHTML = '<div class="orow"><em></em><span></span></div>'; }
       defs.firstChild.append(en);
     }
@@ -2287,8 +2281,8 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     apNew = st.p.ap > apBefore;
     skillHot = st.p.ap >= skillAp && apBefore < skillAp; // the turn the AP for a skill first comes together (UX 9-4.4)
     revealed = false;
-    log(`턴 ${st.turn} 시작 — AP +${st.p.ap - apBefore}`, 't'); // up to max AP (skills.md 1.5)
-    if (back.length) { drawFallen(); grab(gearAt(back[0])); log(`${G.chain.name} — ${back.map(nameOf).join(', ')} 손으로 돌아옴`); } // as picked up
+    log(`${st.turn}턴 시작 — AP +${st.p.ap - apBefore}`, 't'); // up to max AP (skills.md 1.5)
+    if (back.length) { drawFallen(); grab(gearAt(back[0])); log(`${G.chain.name} — ${back.map(nameOf).join(', ')} 회수`); } // as picked up
     hud();
   }
 
@@ -2309,16 +2303,16 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
   // A weapon's or trinket's effects (22-38.20): good lines over bad ones. The con of 인내의 견갑 is the run's now.
   const triggerLabel = key => {
     const rule = D.gearTriggers[key];
-    const when = { evade: '회피 성공 시', guard: '방어 성공 시', wornHit: '장착한 무기를 던져 맞힌 경우', pushedWall: '적이 밀려나 벽에 부딪힌 경우' };
-    return (rule.require === 'defend' ? '방어를 고른 턴에 ' : '') + when[rule.trigger];
+    const when = { evade: '회피 성공 시', guard: '방어 성공 시', wornHit: '장착한 무기를 던져 적을 맞힌 경우', pushedWall: '적이 밀려나 벽에 부딪힌 경우' };
+    return rule.require === 'defend' && rule.trigger === 'guard' ? '방어를 선택하고 방어에 성공한 경우' : when[rule.trigger];
   };
   const gearRows = g => [g.cost && [`매 턴 ${COIN} ${pro(sgn(g.cost), g.cost > 0)}`], ...Object.entries(g.stats || {}).map(([k, v]) => [`${STAT[k]} ${pro(sgn(v), v > 0)}`]),
     g.maxAp && [`최대 ${GEM} ${pro(sgn(g.maxAp), g.maxAp > 0)}`], g.clash && [`합 보정 ${pro(sgn(g.clash), g.clash > 0)}`], g.dmgCut && [`주는 피해 ${bad(`−${Math.round(g.dmgCut * 100)}%`)}`],
     g.evadeCellsPlus && [`회피 영역 ${pro(sgn(g.evadeCellsPlus) + '칸')}`], g.levelCut && [`수비 난이도 ${pro(sgn(-g.levelCut))}`], // duel-screen v2.10 22-38.20
     g.takenCut && [`받는 피해 ${pro(`−${g.takenCut.dice}~${g.takenCut.dice * g.takenCut.sides}`)}`], g.meleeCut && [`근접 공격 피해 ${bad(`−${g.meleeCut.dice}~${g.meleeCut.dice * g.meleeCut.sides}`)}`], // v2.11 22-38.20
-    g.evadeAp && [triggerLabel('evadeAp'), `${GEM} ${pro(sgn(g.evadeAp))}`], g.evadeAdv && [triggerLabel('evadeAdv'), '다음 턴에 민첩으로 겨루는 첫 합에 유리 보정'],
+    g.evadeAp && [triggerLabel('evadeAp'), `${GEM} ${pro(sgn(g.evadeAp))}`], g.evadeAdv && [triggerLabel('evadeAdv'), '다음 턴에 민첩을 사용하는 첫 합에 유리 보정'],
     g.guardCon && [triggerLabel('guardCon'), `다음 턴 첫 공격 피해 ${pro('+' + statNow('con', builtP().stats.con))}`],
-    g.recall && [triggerLabel('recall'), '다음 턴이 시작되면 무기가 손으로 돌아온다.'], g.farDamage && ['활이나 석궁 발사 시', `적과의 거리 ${g.farDamage.per}m마다 피해 ${pro('+1')} (최대 +${g.farDamage.max})`],
+    g.recall && [triggerLabel('recall'), '다음 턴이 시작되면 무기가 손으로 돌아온다.'], g.farDamage && ['활이나 석궁을 쏜 경우', `적과의 거리 ${g.farDamage.per}m마다 피해 ${pro('+1')} (최대 +${g.farDamage.max})`],
     g.wallDice && [triggerLabel('wallDice'), `벽 피해 ${pro('+' + rolled({ dice: g.wallDice, sides: D.rules.wallDamageDie }))}`], g.guardCut && guardCutRow(g)].filter(Boolean);
   // The compare board's line of an equipment action.
   function skillLine(k) {
@@ -2371,9 +2365,9 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
         return { ...stats, maxHp, maxAp, cost };
       };
       const a = nums(run.trinkets), b = nums(run.trinkets.map((x, j) => (j === i ? nxt : x)));
-      for (const [k, lab] of [['str', STAT.str], ['dex', STAT.dex], ['con', STAT.con], ['maxHp', '최대 체력'], ['maxAp', '최대 AP'], ['cost', '매 턴 행동 코스트']]) if (a[k] !== b[k]) line(lab, a[k], b[k], col(a[k], b[k]));
+      for (const [k, lab] of [['str', STAT.str], ['dex', STAT.dex], ['con', STAT.con], ['maxHp', '최대 체력'], ['maxAp', '최대 AP'], ['cost', '턴당 행동 코스트']]) if (a[k] !== b[k]) line(lab, a[k], b[k], col(a[k], b[k]));
     }
-    return `<div class="rcmp"><div><div class="meta">지금</div>${compareCard(cur)}</div><div><div class="meta">바뀐 뒤</div>${compareCard(nxt)}</div></div>` +
+    return `<div class="rcmp"><div><div class="meta">교체 전</div>${compareCard(cur)}</div><div><div class="meta">교체 후</div>${compareCard(nxt)}</div></div>` +
       (rows.length ? `<div class="rcmpd">${rows.join('')}</div>` : '');
   }
   const slotCls = k => (k && G[k] ? G[k].slot : '');
@@ -2383,7 +2377,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     b.className = `rcell ${o.cls || ''} ${t ? slotCls(t.k) : o.html ? '' : 'empty'}`;
     if (t) b.innerHTML = `${o.pic || thingIcon(t.k)}${o.bare ? '' : `<span class="nm">${thingName(t)}</span>`}` + (o.price != null ? `<span class="pr"><i class="coin"></i>${o.price}</span>` : '');
     else if (o.html) b.innerHTML = o.html;
-    b.dataset.hint = o.hint || (t ? thingName(t) + (o.price != null ? `, ${o.price}골드` : '') : '빈 칸'); // what Tab shows (room-screen 조작)
+    b.dataset.hint = o.hint || (t ? thingName(t) + (o.price != null ? `, ${o.price}골드` : '') : '빈칸'); // what Tab shows (room-screen 조작)
     b._on = o.on || (() => sfx('deny')); b._tip = o.tip || (t ? thingTip(t) : ''); // no price line: the price is under the thing already (duel-screen 22-23.3)
     b.tabIndex = -1;
     return b;
@@ -2508,7 +2502,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
         on: el => { if (!owned.length) return deny(el); sfx('ok'); sell = { list: owned, sel: null }; rc.r = rc.c = 0; rTipOk = false; kbOff(); renderRoom(); } }),
       rcell(null, { html: `<img class="ric" src="assets/shop/svc_heal.png" alt=""><span class="pr"><i class="coin"></i>${heal.price}</span>`, cls: run.gold < heal.price ? 'poor' : full ? 'poor full' : '', hint: `체력 회복, ${heal.price}골드`,
         // one sentence, no name or kind; Ctrl shows how it is counted (room-screen v0.76 11-2.3-2, duel-screen v2.00 22-38.13-1)
-        tip: `<div class="dr"><div class="deff" style="border:none;margin:0;padding-top:0"><div>체력을 <span class="dmgR">${gain}</span><span class="dmgF">최대 체력(${R.playerMaxHp(run)})의 ${Math.round(heal.ratio * 100)}%</span> 회복한다.</div></div></div>`,
+        tip: `<div class="dr"><div class="deff" style="border:none;margin:0;padding-top:0"><div><span class="dmgR">체력을 ${gain}</span><span class="dmgF">최대 체력(${R.playerMaxHp(run)})의 ${Math.round(heal.ratio * 100)}%만큼</span> 회복한다.</div></div></div>`,
         on: el => { const g = R.heal(run); if (typeof g !== 'number') return deny(el); sfx('potion'); renderRoom(); floatAt($('rGold'), `-${heal.price}`, 'var(--bad)'); floatAt($('pPanel').querySelector('.bar'),`+${g}`, 'var(--good)'); } }),
     ] });
     return { groups };
@@ -2522,7 +2516,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     const fresh = (el, on) => { if (on) el.insertAdjacentHTML('beforeend', '<i class="new"></i>'); return el; };
     // Worn: pressed, it goes back to storage (12-3.4).
     const worn = (where, kind) => run[where].map((t, i) => cell(t ? rcell(t, { bare: true, pic: shopPic(t.k), cls: kindCls(t.k), tip: where === 'items' && thingTip(t, carriedAs(t.k)), on: el => (R.unequip(run, where, i) ? deny(el) : moved()) })
-      : rcell(null, { html: kind === 'weapon' ? '<img class="ghost" src="assets/shop/item_fist.png" alt="">' : '', cls: 'empty ' + kind, hint: '빈 칸' }), { tab: 'gear', where, i }, t)); // an empty one: its kind's dark colour, the weapon's a faint fist (room-screen 12-2.2)
+      : rcell(null, { html: kind === 'weapon' ? '<img class="ghost" src="assets/shop/item_fist.png" alt="">' : '', cls: 'empty ' + kind, hint: '빈칸' }), { tab: 'gear', where, i }, t)); // an empty one: its kind's dark colour, the weapon's a faint fist (room-screen 12-2.2)
     // pointed at, a stored thing shows its own board only, no compare (room-screen v0.92 12-4.2)
     const store = Array.from({ length: D.room.storage }, (_, i) => {
       const t = run.storage[i];
@@ -2532,7 +2526,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     const tipOf = s => { const g = gearOfSkill(s); return tipHtml(s, p, { src: g && thingName(g), srcPic: g && shopPic(g.k) }); };
     const slots = run.skillSlots.map((s, i) => {
       const out = () => { R.unslotSkill(run, i); moved(); };
-      const el = cell(rcell(null, { html: `<span class="no">${i + 1}</span>${s ? face(s) : ''}`, cls: 'skill' + (s ? '' : ' empty'), hint: `${i + 1}. ${s ? A[s].label : '빈 칸'}`, tip: s && tipOf(s), on: s && out }), { tab: 'skill', slot: i }, s);
+      const el = cell(rcell(null, { html: `<span class="no">${i + 1}</span>${s ? face(s) : ''}`, cls: 'skill' + (s ? '' : ' empty'), hint: `${i + 1}. ${s ? A[s].label : '빈칸'}`, tip: s && tipOf(s), on: s && out }), { tab: 'skill', slot: i }, s);
       if (s) el._x = out; // X: take it out too (12-5.3)
       return el;
     });
@@ -2680,7 +2674,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
       body.firstChild.appendChild(go); rCells = [[go]];
       body.onclick = e => { const r = body.querySelector('.bsheet').getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $('rExit').click(); }; // only a press off the paper: back to the cell (room-screen v0.84 13-2.4)
     }
-    rKeys(sell ? [['방향키', '이동'], ['Space', '고르기, 팔기'], ['Esc', sell.sel ? '취소' : '닫기']] : pick ? [['방향키', '고르기'], ['Space', '넣기'], ['Esc', '취소']] : rc.zone === 'pop' ? [['↑↓', '이동'], ['Space', '고르기'], ['Esc', '닫기']]
+    if (!sell) rKeys(pick ? [['방향키', '고르기'], ['Space', '넣기'], ['Esc', '취소']] : rc.zone === 'pop' ? [['↑↓', '이동'], ['Space', '고르기'], ['Esc', '닫기']]
       : rc.zone === 'body' ? [['방향키', '이동'], ['Space', '확인'], ...(rc.m === 1 ? [['X', '행동 빼기']] : []), ['Esc', '닫기'], ['Enter', '대진표'], ['Tab', '살펴보기']]
       : [['클릭', '걷기'], ['Q', '상점'], ['W', '장비'], ['E', '대진표'], ['Enter', '대진표 열기'], ['Esc', '메뉴']]);
     // zone 'menu' is the cell with no board up; any other zone shows the board in the middle over a darkened cell (room-screen 10-4.1~2).
@@ -2710,6 +2704,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     rc = { zone: 'body', m: rc.m, r, c }; if (!pick) rcMemo[rc.m] = { r, c };
     for (const el of $('rBody').querySelectorAll('.cur')) el.classList.remove('cur');
     const el = rCells[r][c], kb = document.body.classList.contains('kbcur'), on = rTipOk && (kb || el.matches(':hover')); el.classList.add('cur');
+    if (sell) rKeys([['방향키', '이동'], ['Space', el.classList.contains('ssel') ? '팔기' : '고르기'], ['Esc', sell.sel ? '취소' : '닫기']]);
     if (kb) el.scrollIntoView({ block: 'nearest' }); // the spare actions may roll (12-1.6)
     glow(pick ? pick.src : on && el._src);
     // every board: none until the mouse or an arrow key (11-6.3~4, 11-8); a buy moves the cursor off the mouse's empty square, so the mouse needs to be on it
@@ -2910,16 +2905,16 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     st = R.newDuel(D.section.duels[duelNo], run.hp, run.items.map(t => t && t.k), run); // the run's hp, items and build (room)
     usePit(st.arena);
     if (Q.ehp) st.e.hp = Math.min(st.e.hp, Q.ehp); // check-only ?ehp
+    const nth = st.nth = duelNo + (run.section - 1) * D.section.duels.length; // the run's first two duels are set (run.md 9절 1-0-4, 1-0-5, 1-2-1)
+    const set = !hintsSeen.off; // tutorial off: no fixed faces, hits or enemy turns either (run.md 9절 8); kc.hints lives as long as the run
+    if (nth === 0 && set) { st.fixed = D.section.firstDuel; st.e.script = { acts: ['melee'], loop: true }; }
+    if (nth === 1 && set) st.e.script = { acts: ['ranged', 'melee'] };
     endLoot(); endLose(); killer = ''; felled = false; spr.e.g.visible = !roomOn; prep = null; hall.visible = false; crowd(null);
     eLook.pin = eLook.body = eLook.port = false; clearTimeout(spr.e.poseTimer); spr.e.fig = $('portE').dataset.fig = figOf(st.e.foe); sizeTo(spr.e, spr.e.fig); spr.e.pose = 'idle'; // the last foe's pose may not be among this one's
     spr.p.out = spr.e.out = false; spr.e.off = !!foeHeld(st.e.foe, 'off');
     grab(firstWeapon()); hold('e', foeHeld(st.e.foe, 'melee')); // (UX 9-8)
     $('eName').textContent = st.e.name; // the name only: no grade, no duel number here (UX 10-6.1)
     $('logBody').innerHTML = '';
-    const nth = st.nth = duelNo + (run.section - 1) * D.section.duels.length; // the run's first two duels are set (run.md 9절 1-0-4, 1-0-5, 1-2-1)
-    const set = !hintsSeen.off; // tutorial off: no fixed faces, hits or enemy turns either (run.md 9절 8); kc.hints lives as long as the run
-    if (nth === 0 && set) { st.fixed = D.section.firstDuel; st.e.script = { acts: ['melee'], loop: true }; }
-    if (nth === 1 && set) st.e.script = { acts: ['ranged', 'melee'] };
     foldLog(true); // the log board starts each duel folded (UX 2.1)
     $('end').classList.remove('on');
     busy = false; tipOk = false; kbOff();
@@ -2927,7 +2922,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     if (opts.hall) return enterHall();
     openView();
     beginTurn(opts.behind);
-    if (opts.ap != null) { st.p.ap = opts.ap; log(`예시: 거리 ${m(R.dist(st))}, 플레이어 AP ${opts.ap}로 시작. 정신 집중을 골라 보세요.`); hud(); }
+    if (opts.ap != null) { st.p.ap = opts.ap; log(`적과의 거리는 ${m(R.dist(st))}, 내 AP는 ${opts.ap}입니다. 정신 집중을 선택해 보세요.`); hud(); }
   }
   function openView() { // the view a duel opens with
     // A duel starts with the line at startAngle (UX 8-9), measured at the view width the duel opens with.
@@ -3298,11 +3293,18 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
   }
   // A stopped die shows the total only, coloured by how the modifier moved it from the rolled face (UX 10-5.5, 10-5.5-1).
   // roll: the face rolled (omit when there was none, e.g. a reused clash total); nat: the face, for the natural 20 / 1 glow.
-  function setDie(el, { roll = null, total = null, nat = 0, win = false, lose = false, dice = null, adv = false }) {
+  function setDie(el, { roll = null, total = null, nat = 0, win = false, lose = false, dice = null, dis = null }) {
     el.querySelector('.dieBonus')?.remove();
     const face = el.querySelector('.face');
     el.querySelector('.pair').innerHTML = dice ? `<s>${dice[0] === roll ? dice[1] : dice[0]}</s> ${roll}` : '';
-    el.querySelector('.near').classList.toggle('on', !!dice && !adv); // the distance icon beside it (22-15.7)
+    const badge = el.querySelector('.near');
+    badge.classList.toggle('on', !!dis);
+    badge.classList.toggle('dazed', dis === 'daze' || dis === 'both');
+    if (dis) {
+      const near = `거리 ${D.rules.rangedDisadvantage}m 이하`;
+      const reason = dis === 'both' ? `${A.headbutt.label} + ${near}` : dis === 'daze' ? A.headbutt.label : near;
+      hintOn(badge, `불리 보정 (${reason})`, '두 번 굴려 더 낮은 눈을 쓴다.');
+    } else delete badge.dataset.hint;
     if (total != null) face.textContent = total;
     face.classList.toggle('up', roll != null && total > roll);
     face.classList.toggle('down', roll != null && total < roll);
@@ -3315,8 +3317,6 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     dieSide.p = farSide(); dieSide.e = -dieSide.p; // each die away from the other fighter, so it never covers that body
   }
   // The distance icon names the rule when pointed at, with the sheet's distance (22-15.7).
-  hintOn(document.querySelector('#dieP .near'), `적이 ${D.rules.rangedDisadvantage}m 안: 두 번 굴려 낮은 값`);
-  hintOn(document.querySelector('#dieE .near'), `플레이어가 ${D.rules.rangedDisadvantage}m 안: 두 번 굴려 낮은 값`);
   function closeDice() { for (const id of ['dieP', 'dieE']) $(id).classList.remove('on'); }
 
   // Clash bump (clash.md v0.4 UX 3): the weapons meet with a spark and the fighters bounce apart, then come back. Melee vs ranged: the shot
@@ -3347,10 +3347,10 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
   }
   // First-duel hints (run.md 9, stage-screens.md 4): each once a run (kept apart from the run, emptied by a new one). Every one
   // stands still until Space, Enter, Esc or a press (stage-screens v0.61 4.1-0).
-  const HINT = { pick: ['이번 턴에 할 행동을 고르세요 (남은 <i class="coin cost"></i> {N}개)<small class="sub"><img class="ic" src="assets/icons/dark/melee.png" alt="">근접 공격을 고르면 적에게 다가가 공격합니다.</small>', 'Space'], go: [() => {
+  const HINT = { pick: ['이번 턴에 할 행동을 고르세요 (남은 코스트 {N})<small class="sub"><img class="ic" src="assets/icons/dark/melee.png" alt="">근접 공격을 고르면 적에게 다가가 공격합니다.</small>', 'Space'], go: [() => {
     if (!picks.length) return '턴을 시작하세요<small class="sub">복도에서 첫 턴의 행동 코스트를 모두 썼습니다.</small>';
     const prompt = barCells().some(b => !b.classList.contains('dim')) ? '행동을 더 고르거나 턴을 시작하세요' : '턴을 시작하세요';
-    return prompt + '<small class="sub">수비를 제외한 행동은 고른 순서대로 실행됩니다. 근접 공격이 상대의 공격과 맞부딪히면 합을 겨룹니다.<br>취소하려면 행동 목록 위에 나온 아이콘을 누르세요.</small>';
+    return prompt + '<small class="sub">수비를 제외한 행동은 고른 순서대로 실행됩니다. 근접 공격이 상대의 공격과 맞부딪히면 합을 겨룹니다.<br>행동을 취소하려면 목록 위에서 해당 아이콘을 누르세요.</small>';
   }, 'Space'], clash: ['', 'Space'], qte: ['', '<img src="assets/ui/mouse_left.png" alt="">'],
     hall: ['입장하기 전에 정신 집중을 써 보세요<small class="sub">복도에서 쓴 행동 코스트만큼 첫 턴의 코스트가 줄어듭니다.</small>'],
     loot1: ['동전에 가까이 가면 자동으로 줍습니다.<small class="sub">시간이 다 되면 남은 동전은 사라집니다.</small>', 'Space'],
@@ -3365,9 +3365,9 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     unpick: ['선택한 행동을 클릭하면 취소할 수 있습니다.<small class="sub">우클릭하면 마지막으로 선택한 행동이 취소됩니다.</small>', 'Space'], // the first pick after the first duel's guide (stage-screens v0.77 4.1-5-3)
     items: ['포션은 아이템 칸에서 선택해 사용합니다.<small class="sub">무기는 던질 수 있습니다. 바닥에 떨어진 물건을 주우려면 ‘줍기’를 고르세요.</small>', 'Space'] };
   // The first QTE's windows by step (stage-screens.md v0.26 4.1-4); step 3 waits for a second press.
-  const QTE_STEPS = { 2: '<div class="sent">바늘이 표시된 구간에 들어오면 클릭하세요<small>합 없이 공격을 받아도 수비할 수 있습니다.</small></div>',
+  const QTE_STEPS = { 2: '<div class="sent">바늘이 표시된 구간에 들어오면 클릭하세요<small>합을 겨루지 않아도 수비할 수 있습니다.</small></div>',
     3: '<div class="sent">지금 한 번 더 클릭하세요</div>',
-    4: '<div class="sent"><u class="g">방어</u>에 성공하면 받는 피해가 줄어듭니다.<small><img class="ic" src="assets/icons/dark/defend.png" alt="">방어를 고를 때마다 영역이 넓어지고 받는 피해가 더 줄어듭니다.</small></div>',
+    4: '<div class="sent"><u class="g">방어</u>에 성공하면 받는 피해가 줄어듭니다.<small><img class="ic" src="assets/icons/dark/defend.png" alt="">방어를 고를 때마다 방어 영역이 넓어지고 받는 피해가 더 줄어듭니다.</small></div>',
     5: '<div class="sent">수비에 <u class="l">실패</u>하면 피해를 막지 못합니다.</div>',
     eva: '<div class="sent">노란 회피 구간에서 클릭하면 피해를 받지 않습니다.</div>' };
   const CLASH_STEPS = ['합을 겨룰 때는 주사위를 굴립니다.<br>일반적으로 주사위 눈과 보정치의 합이 높은 쪽이 이깁니다.<small class="sub">내 주사위는 행동 아이콘 옆에 표시됩니다.<br>이긴 쪽의 주사위는 커지면서 금색으로 변합니다.</small>',
@@ -3542,7 +3542,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     if (!clashSeen) {
       clashRan = !!heldShot; // the shot flew while the melee side ran in
       if (ev.vsRanged && !arrowShown) { const w = isRanged(ev.pa) ? 'p' : 'e'; heldShot = await throwShot(w, null, true); arrowShown = true; }
-      if (ev.vsRanged) { log(`${ev.pa === 'bomb' || ev.pa === 'hatchet' ? (ev.pa === 'bomb' ? '폭탄이 적' : '손도끼가 적') : A[ev.pa].throws || G[ev.pa] ? '던진 무기가 적' : isRanged(ev.pa) ? '화살이 적' : '손도끼가 플레이어'}에게 닿음 — 근접 대 원거리 합`); why('달려가는 길 절반에서 합'); }
+      if (ev.vsRanged) { log(`${ev.pa === 'bomb' || ev.pa === 'hatchet' ? (ev.pa === 'bomb' ? '폭탄이 적' : '손도끼가 적') : A[ev.pa].throws || G[ev.pa] ? '던진 무기가 적' : isRanged(ev.pa) ? '화살이 적' : '손도끼가 플레이어'}에게 닿음 — 근접 대 원거리 합`); why('접근 거리의 절반 지점에서 합을 겨룸'); }
       closeUp(); // a clash that rolls dice gets the side close-up (UX 8-2)
     }
     // Melee vs melee: both in the clash pose (clash.md UX 3). Against a shot the runner keeps running and the shooter its shot pose.
@@ -3568,12 +3568,12 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
   }
   const holdTie = () => sleep(Math.max(600, D.fx.tieRestSec * 1000));
   const dieResult = async (r, winner) => {
-    const side = (w, roll, total, dice, adv, won, lost) => ({ roll, total, nat: roll, dice, adv, win: won, lose: lost }), nat = x => x === 20 || x === 1;
+    const side = (w, roll, total, won, lost) => ({ roll, total, nat: roll, dice: r[w + 'Dice'], dis: r[w + 'Dis'], win: won, lose: lost }), nat = x => x === 20 || x === 1;
     // A natural on either die ends it there: both faces stay as rolled, no totals, no wait (duel-screen v2.28 10-5.5-4).
     const ends = nat(r.p) || nat(r.e);
-    if (!ends) { setDie($('dieP'), side('p', r.p, r.p, r.pDice, r.pAdv)); setDie($('dieE'), side('e', r.e, r.e, r.eDice, r.eAdv)); await sleep(RAW_FACE_SEC * 1000); }
-    setDie($('dieP'), side('p', r.p, ends ? r.p : r.pTotal, r.pDice, r.pAdv, winner === 'p', winner === 'e'));
-    setDie($('dieE'), side('e', r.e, ends ? r.e : r.eTotal, r.eDice, r.eAdv, winner === 'e', winner === 'p'));
+    if (!ends) { setDie($('dieP'), side('p', r.p, r.p)); setDie($('dieE'), side('e', r.e, r.e)); await sleep(RAW_FACE_SEC * 1000); }
+    setDie($('dieP'), side('p', r.p, ends ? r.p : r.pTotal, winner === 'p', winner === 'e'));
+    setDie($('dieE'), side('e', r.e, ends ? r.e : r.eTotal, winner === 'e', winner === 'p'));
     if (!ends) { bonusUp($('dieP'), r.pTotal - r.p); bonusUp($('dieE'), r.eTotal - r.e); }
   };
   async function showClash(ev) {
@@ -3602,7 +3602,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
       spinDie($('dieE'), v.eRoll),
     ]);
     // A reused clash total has no rolled face: it shows in the plain colour.
-    setDie($('dieP'), { roll: v.reused ? null : v.pRoll, total: v.pTotal, win: !v.dodged, lose: v.dodged, dice: v.pDice });
+    setDie($('dieP'), { roll: v.reused ? null : v.pRoll, total: v.pTotal, win: !v.dodged, lose: v.dodged, dice: v.pDice, dis: v.pDice ? 'near' : null });
     setDie($('dieE'), { roll: v.eRoll, total: v.eTotal, win: v.dodged, lose: !v.dodged });
   }
 
@@ -3762,17 +3762,17 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
     let s = `${WHO[ev.who]} ${ev.who === 'p' ? nameOf(ev.act) : A[ev.act].label}: `;
     s += st.fixed ? `고정 피해 ${ev.dmg.total}` : `${d.dice}d${d.sides}(${ev.dmg.dice}) + ${ev.dmg.mod}${ev.dmg.bonus ? ` + 격앙 ${ev.dmg.bonus}` : ''}${ev.dmg.dash ? ` + 돌진 ${ev.dmg.dash}` : ''}${ev.dmg.coat ? ` + ${A.oil.label} ${ev.dmg.coat}` : ''}${ev.dmg.fire ? ` + 화염 ${ev.dmg.fire}` : ''}${ev.dmg.far ? ` + ${G.thimble.name} ${ev.dmg.far}` : ''}${ev.dmg.con ? ` + ${G.pauldron.name} ${ev.dmg.con}` : ''} = ${ev.dmg.total}`;
     if (ev.crit) s += ` → 치명타(주사위 ×${D.rules.critMultiplier}) = ${ev.raw}`;
-    if (ev.lostClash != null) s += ` → 합 패배 절반 = ${ev.lostClash}`;
-    if (ev.vsDefense != null) s += ` → 수비를 골라 ×${A[ev.act].vsDefense} = ${ev.vsDefense}`;
-    if (ev.cut != null) s += ` → 장갑 −${Math.round(atk.dmgCut * 100)}% = ${ev.cut}`;
+    if (ev.lostClash != null) s += ` → 합 패배로 피해 ×${D.rules.clashLoserDamage} = ${ev.lostClash}`;
+    if (ev.vsDefense != null) s += ` → 상대가 수비를 선택해 피해 ×${A[ev.act].vsDefense} = ${ev.vsDefense}`;
+    if (ev.cut != null) s += ` → ${G.gloves.name} −${Math.round(atk.dmgCut * 100)}% = ${ev.cut}`;
     if (ev.defend) s += ` → 적 방어 1d${D.rules.defendDie}(${ev.defend.roll}) + 건강 ${ev.defend.con} = -${ev.defend.block}`;
-    const side = ev.sidestep ? ` (${ev.sidestep.kind === 'ranged' ? `경로에서 ${D.rules.evadeSideM}m` : `${D.rules.evadeSideDeg}° 돌아`} 비켜섬, 거리 ${m(ev.sidestep.dist)})` : '';
+    const side = ev.sidestep ? ` (${ev.sidestep.kind === 'ranged' ? `투사체 경로에서 ${D.rules.evadeSideM}m 벗어남` : `${D.rules.evadeSideDeg}° 돌아서 피함`}, 거리 ${m(ev.sidestep.dist)})` : '';
     if (ev.evade) s += ev.evade.dodged ? ` → 적 회피 성공${side}` : ' → 적 회피 실패';
     if (ev.qte) s += ` → ${QTE_NAME[ev.qte]}${side}`;
     s += `${reductionText(ev)} ⇒ <b>피해 ${ev.final}</b>`;
-    if (ev.shoveRoll) { const r = ev.shoveRoll; s += `, 밀치기 힘 대결 ${r.aRoll}+힘=${r.aTotal} : ${r.tRoll}+${STAT[r.tStat]}=${r.tTotal} → ${r.ok ? '밀침' : '버팀'}`; }
+    if (ev.shoveRoll) { const r = ev.shoveRoll; s += `, 밀치기 판정 (힘 대결) ${r.aRoll}+힘=${r.aTotal} : ${r.tRoll}+${STAT[r.tStat]}=${r.tTotal} → ${r.ok ? '밀침' : '버팀'}`; }
     if (ev.save) s += `, ${STAT[ev.save.stat]} 내성 ${ev.save.roll}+${STAT[ev.save.stat]}=${ev.save.total} 대 ${ev.save.target} → ${ev.save.ok ? '성공' : A[ev.act].bleed ? '<b>출혈</b>' : A[ev.act].daze ? '<b>' + saveResult(A[ev.act]) + '</b>' : '실패'}`;
-    if (ev.push) s += `, ${isShoved(ev) ? '밀침' : '피해 밀림'} ${m(ev.push)} (거리 ${m(ev.dist)})`;
+    if (ev.push) s += `, ${isShoved(ev) ? `밀침 ${m(ev.push)}` : `피격으로 ${m(ev.push)} 밀려남`} (거리 ${m(ev.dist)})`;
     return s;
   }
 
@@ -3799,7 +3799,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
       if (AFTER_TURN.has(ev.type)) await turnStill();
       switch (ev.type) {
         case 'reveal':
-          log(`공개 — 플레이어: ${ev.pActs.map(logName).join(', ')} / 적: ${ev.eActs.map(a => A[a].label).join(', ') || '무기력'}`);
+          log(`행동 공개 — 플레이어: ${ev.pActs.map(logName).join(', ')} / 적: ${ev.eActs.map(a => A[a].label).join(', ') || '무기력'}`);
           $('tip').classList.remove('on'); // the picking's tips go with the reveal (10-2.3)
           revealed = true; curRow = -1;
           hud();
@@ -3807,7 +3807,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
         case 'move':
           if (ev.item) { const t = st.p.fallen.find(x => x.key === ev.item); if (t) lookAt.p = new THREE.Vector3(t.pos.x, 0, t.pos.z); } // walking to pick it up: facing it
           if (ev.overrun) { const a = spr.e.cur, l = Math.hypot(st.e.pos.x - a.x, st.e.pos.z - a.z) || 1; lookAt.e = new THREE.Vector3(st.e.pos.x + ((st.e.pos.x - a.x) / l) * 2, 0, st.e.pos.z + ((st.e.pos.z - a.z) / l) * 2); } // running past: facing the way it runs
-          log(`${ev.overrun ? `지나쳐 달림${ev.blocked ? '(벽에 박음)' : ''}` : ev.retreat ? '물러남' : ev.re ? '재접근' : '이동'} — 플레이어 ${m(ev.pMove)}, 적 ${m(ev.eMove)}, 거리 ${m(ev.from)} → ${m(ev.to)}`);
+          log(`${ev.overrun ? `상대를 지나쳐 돌진${ev.blocked ? ' (벽에 충돌)' : ''}` : ev.retreat ? '물러남' : ev.re ? '재접근' : '이동'} — 플레이어 ${m(ev.pMove)}, 적 ${m(ev.eMove)}, 거리 ${m(ev.from)} → ${m(ev.to)}`);
           // Whoever does not walk goes back to idle once its last pose has had its poseHoldSec, and waits for its action (duel.md v0.94 UX 9).
           // The one shooting as the walk starts is acting already: straight to its shot pose.
           for (const w of ['p', 'e']) if (ev.shot !== w && !(buffOn[w] && !(ev[w + 'Move'] > 0))) setPose(w, ev[w + 'Move'] > 0 ? 'move' : 'idle'); // a buff pose keeps its time
@@ -3862,14 +3862,14 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
             const h = A[ev.act].heal;
             log(`${WHO[ev.who]}, ${A[ev.act].label} — ${h.dice}d${h.sides}(${ev.dice})${h.add ? ` + ${h.add}` : ''} ⇒ <b>체력 +${ev.heal}</b> (${ev.hp - ev.heal} → ${ev.hp})`);
             floater(ev.who, `+${ev.heal}`, '#7fd36b'); // what the hp really rose by (13-5.1, 13-5.2)
-          } else log(`${ev.replaced ? `플레이어 ${STATUS[ev.replaced].name} 끝 (각성으로 바뀜), ` : ''}플레이어, ${A[ev.act].label} — ${ev.apGain != null ? `AP +${ev.apGain}` : A[ev.act].clashBonus ? `합 보정 +${A[ev.act].clashBonus} (턴 ${ev.until}까지)` : `근접 무기를 쓰는 공격과 행동 피해 +${diceOf(A[ev.act].coat)} (${A[ev.act].turns}턴)`}`);
+          } else log(`${ev.replaced ? `플레이어 강화 교체 — ${STATUS[ev.replaced].name} → ${STATUS[A[ev.act].status].name}, ` : ''}플레이어, ${A[ev.act].label} — ${ev.apGain != null ? `AP +${ev.apGain}` : A[ev.act].clashBonus ? `합 보정 +${A[ev.act].clashBonus} (${ev.until}턴까지)` : `근접 무기를 쓰는 공격과 스킬의 피해 +${diceOf(A[ev.act].coat)} (${A[ev.act].turns}턴)`}`);
           sfx(ev.heal != null ? 'potion' : 'buff');
           hud(); await sleep(D.fx.itemHoldSec * 1000);
           break;
         case 'buff':
-          if (ev.replaced) log(`${WHO[ev.who]} ${STATUS[ev.replaced].name} 끝 (${STATUS[A[ev.act].status].name}으로 바뀜)`); // 19-3.13
+          if (ev.replaced) log(`${WHO[ev.who]} 강화 교체 — ${STATUS[ev.replaced].name} → ${STATUS[A[ev.act].status].name}`); // 19-3.13
           const buff = A[ev.act], detail = buff.control || buff.status === 'aim' ? EFFECT[ev.act]()
-            : `${buff.damageBonus ? '근접 피해' : '합 보정'} +${buff.damageBonus ?? buff.clashBonus} (턴 ${ev.until}까지)`;
+            : `${buff.damageBonus ? '근접 피해' : '합 보정'} +${buff.damageBonus ?? buff.clashBonus} (${ev.until}턴까지)`;
           log(`${WHO[ev.who]} ${buff.label} — ${detail}`);
           if (ev.who === 'e') enemySkillWhy(ev.act);
           floater(ev.who, buffText(ev.act), '#ffe066');
@@ -3891,7 +3891,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
         case 'clash':
           if (clashSeen < ev.rolls.length) await clashIn(ev);
           clashSeen = 0;
-          log(`합 판정 — ${ev.rolls.map((r, i) => `${r.reroll ? '/ 다시 굴리기 ' : i ? '/ 다시 ' : ''}${r.pDice ? `${r.pAdv ? '유리' : '불리'} 보정(${r.pDice.join(', ')}) ` : ''}${r.p}+${r.pMod}=${r.pTotal} : ${r.eDice ? `${r.eAdv ? '유리' : '불리'} 보정(${r.eDice.join(', ')}) ` : ''}${r.e}+${r.eMod}=${r.eTotal}`).join(' ')} → 우선권 ${WHO[ev.winner]}${ev.crit ? ' (치명타)' : ''}${ev.shadow ? ` (${G.anklet.name})` : ''}`);
+          log(`합 판정 — ${ev.rolls.map((r, i) => `${r.reroll ? '/ AP로 다시 굴림 ' : i ? '/ 동점으로 다시 굴림 ' : ''}${r.pDice ? `${r.pAdv ? '유리' : '불리'} 보정(${r.pDice.join(', ')}) ` : ''}${r.p}+${r.pMod}=${r.pTotal} : ${r.eDice ? `${r.eAdv ? '유리' : '불리'} 보정(${r.eDice.join(', ')}) ` : ''}${r.e}+${r.eMod}=${r.eTotal}`).join(' ')} → ${WHO[ev.winner]} 승리${ev.crit ? ' (치명타)' : ''}${ev.shadow ? ` (${G.anklet.name})` : ''}`);
           clashWon = ev.winner; follows = !ev.vsRanged; // melee vs melee: the loser strikes after the winner
           cam.stop = false;
           if (heldShot) {
@@ -3906,7 +3906,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
           if (ev.act) holdFor('e', ev.act); // a defense before this blow may have held the shield out
           if (ev.spec.def.includes('defend')) holdOut('p', true);
           if (ev.act && !(isRanged(ev.act) && arrowShown)) setPose('e', readyPose('e', atkPose(ev.act))); // an axe already thrown: still the throw
-          if (ev.act && ev.lostClash != null) why(`적, 합에 져서 피해 절반 (${ev.raw} → ${ev.lostClash})`);
+          if (ev.act && ev.lostClash != null) why(`합 패배로 적의 공격 피해 절반 (${ev.raw} → ${ev.lostClash})`);
           // A shot still to fly: the window opens readySec before it lands and the needle turns as it lands, the same warning as a melee
           // blow at any distance (duel-screen.md v0.35 1.7). A flight shorter than that opens it at the throw; runQte waits out the rest.
           // At its own speed (clash.md 1-1-1). Too close for the warning: its last part slows (shotSlowRate for shotSlowSec) and the window opens as it slows.
@@ -3923,7 +3923,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
           if (!axe) await sleep(D.qte.warnHitSec * 1000);
           break;
         case 'attack': {
-          if (ev.who === 'p' && ev.lostClash != null) why(`합에 져서 피해 절반 (${ev.raw} → ${ev.lostClash})`); // mine: no subject (22-9.6)
+          if (ev.who === 'p' && ev.lostClash != null) why(`합 패배로 내 공격 피해 절반 (${ev.raw} → ${ev.lostClash})`); // mine: no subject (22-9.6)
           // Scene cut (duel.md v0.136 8-11): a critical hit (a natural 20) that does damage, either side's, and the blow that fells the enemy,
           // as it lands. Not the blow that fells the player.
           const felled = ev.who === 'p' && ev.tgtHp === 0 && ev.final > 0;
@@ -3980,7 +3980,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
           floater(tgt, `-${ev.final}${extra}`, ev.final ? '#ff7966' : '#7fd36b', (ev.crit || ev.vsDefense) && ev.final > 0, fin, { cls: 'damage' });
           dmgAt[tgt] = performance.now();
           if (ev.save) rollTag(tgt, ev.save.ok, `${STAT[ev.save.stat]} 내성`, ev.save.ok ? '성공' : '실패', `${iconDir()}stat_${ev.save.stat}.png`,
-            A[ev.act].bleed ? '출혈' : A[ev.act].daze ? '다음 턴 불리' : ev.push && isShoved(ev) ? `밀침 ${m(ev.push)}` : '');
+            A[ev.act].bleed ? '출혈' : A[ev.act].daze ? '다음 턴 모든 합에 불리 보정' : ev.push && isShoved(ev) ? `밀침 ${m(ev.push)}` : '');
           if (ev.dmg.fire && ev.final > 0) sparkAt(spr[tgt].cur.clone().setY(tall(tgt) * 0.6), 1, 'fire'); // 불타는 검: a small flame on the one hit (19-4.1)
           log(attackText(ev));
           // A dodge's step aside is a walk at the move speed, the rest a timed slide (movement.md v0.30 UX 2-1).
@@ -4008,10 +4008,10 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
           await sleep(D.fx.pickupHoldSec * 1000); // provisional
           break;
         case 'evadeMove': // hit all the same: once the push is over it walks aside (duel.md v0.106 UX 9-7)
-          if (walkOn === ev.who && ev.dist > A[curP].range[1] + 1e-6) { log(`${WHO[ev.who]} 맞은 뒤 비켜섬 (거리 ${m(ev.dist)})`); break; } // the walk in that comes next draws both
+          if (walkOn === ev.who && ev.dist > A[curP].range[1] + 1e-6) { log(`${WHO[ev.who]} 피격 후 옆으로 이동 (거리 ${m(ev.dist)})`); break; } // the walk in that comes next draws both
           if (walkOn !== ev.who) await sleep((1 - spr[ev.who].t) * spr[ev.who].dur * 1000);
           setPose(ev.who, 'defend'); // as a dodge that works (duel.md v0.181 9-7-4)
-          log(`${WHO[ev.who]} 맞은 뒤 비켜섬 (거리 ${m(ev.dist)})`);
+          log(`${WHO[ev.who]} 피격 후 옆으로 이동 (거리 ${m(ev.dist)})`);
           {
             const sec = lineSec(ev.who), ra = Math.min(D.rules.walkRampSec, sec);
             syncPositions(false, sec, [ra, ra]); showTurn(); const cleared = clearView();
@@ -4038,7 +4038,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
           setPose(ev.who, hurt ? 'hit' : 'defend'); // blocked to 0: the number only (8-2-5-5)
           floater(ev.who, `벽 충돌 -${ev.final}`, '#e8604a');
           if (hurt) sfx('wall');
-          log(`${WHO[ev.who]} 벽에 부딪힘: ${ev.dice}d${D.rules.wallDamageDie}(${ev.roll})${ev.dice > 1 ? ` ${G.ram.name}` : ''}${ev.qte ? ` → ${QTE_NAME[ev.qte]}` : ''}${reductionText(ev)} ⇒ <b>피해 ${ev.final}</b>`);
+          log(`${WHO[ev.who]} 벽 충돌: ${ev.dice}d${D.rules.wallDamageDie}(${ev.roll})${ev.dice > 1 ? ` ${G.ram.name}` : ''}${ev.qte ? ` → ${QTE_NAME[ev.qte]}` : ''}${reductionText(ev)} ⇒ <b>벽 피해 ${ev.final}</b>`);
           hud();
           if (hurt) dustAt('wall', s);
           if (hurt) { // always the strongest, whatever the damage (8-2-5-4)
@@ -4054,7 +4054,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
         case 'knock':
           if (clashSeen < ev.rolls.length) await clashIn({ ...ev, vsRanged: false, winner: null }); // the tied dice and their sound come before the push (clash.md 5)
           cam.stop = false; // a tie after a reroll
-          log(`근접 합 판정 동점(${ev.tie}) — 동점 밀림: 플레이어 ${m(ev.p)}, 적 ${m(ev.e)}, 거리 ${m(ev.dist)} → 다시 굴림`);
+          log(`근접 합 동점(${ev.tie}) — 양쪽이 밀려남: 플레이어 ${m(ev.p)}, 적 ${m(ev.e)}, 거리 ${m(ev.dist)} → 다시 굴림`);
           if (ev.p > 0) setPose('p', 'shoved');
           if (ev.e > 0) setPose('e', 'shoved');
           if (Math.max(ev.p, ev.e) >= D.camera.pushLagMin) cam.lag = SLIDE_SEC + D.camera.pushLagExtraSec;
@@ -4062,8 +4062,8 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
           await sleep(ev.walls.length ? Math.max(...ev.walls.map(toWall)) * 1000 : D.fx.tiePushHoldSec * 1000);
           break;
         case 'hold':
-          log(`${WHO[ev.who]} 집중: d20(${ev.roll}) + 건강 ${ev.con} = ${ev.total} 대 ${ev.target} → ${ev.kept ? '유지' : `<b>${A[ev.act].label} 끝</b>`}`);
-          { const nm = { rage: '격앙', focus: '정신 집중', awaken: '각성' }[ev.act]; if (ev.kept) rollTag(ev.who, true, nm, '유지', iconSrc(ev.act)); else rollTag(ev.who, false, '집중', '깨짐', null, nm); }
+          log(`${WHO[ev.who]} 집중: d20(${ev.roll}) + 건강 ${ev.con} = ${ev.total} 대 ${ev.target} → ${ev.kept ? '유지' : `<b>${STATUS[ev.act].name} 종료</b>`}`);
+          { const nm = { rage: '격앙', focus: '정신 집중', awaken: '각성' }[ev.act]; if (ev.kept) rollTag(ev.who, true, nm, '유지', iconSrc(ev.act)); else rollTag(ev.who, false, '집중', '해제', null, nm); }
           hud();
           if (!spr[ev.who].wallAt) await sleep(D.fx.holdCheckSec * 1000); // on its way into the wall: the wall hit comes at once
           break;
@@ -4081,26 +4081,26 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
           if (ev.who === 'e' && A[ev.act].intent === 'skill' && A[ev.act].kind === 'attack') enemySkillWhy(ev.act);
           break;
         case 'voided':
-          log(`${WHO[ev.who]} ${logName(ev.act)} — 합에 져서 무효`);
+          log(`${WHO[ev.who]} ${logName(ev.act)} — 합 패배로 취소`);
           if (A[ev.act].type === 'melee') why(`${ev.who === 'e' ? '적, ' : ''}합에 져서 그 자리에 멈춤`); // mine: no subject (22-9.6)
           else if (ord.done.length) { ord.done.at(-1)['crack' + ev.who] = true; renderPicker(); } // a shot lost to a melee: its cell cracks till the turn ends, no words (22-15.6)
           if (!runOn) await sleep(D.fx.voidedHoldSec * 1000); // the runner that won does not wait
           break;
         case 'volley':
-          log(ev.apart ? `원거리끼리 — 다른 때 쏨 → ${WHO[ev.first]} 먼저` : `원거리끼리 — 민첩+투사체 속도 플레이어 ${ev.pSpeed} : 적 ${ev.eSpeed} → ${ev.first ? `${WHO[ev.first]} 먼저` : '동시 명중'}`);
+          log(ev.apart ? `원거리 공격 — 공격 시점이 달라 ${WHO[ev.first]} 선공` : `원거리 공격 순서 (민첩 + 투사체 속도) — 플레이어 ${ev.pSpeed} 대 적 ${ev.eSpeed} → ${ev.first ? `${WHO[ev.first]} 먼저` : '동시 명중'}`);
           break;
         case 'awakeDrop': // prototype-duel v0.87 6.4-1: 각성 ended, the action picked with its +1 cost does not run
-          log(`각성이 끝나 ${logName(ev.act)} 취소`);
+          log(`각성 종료로 ${logName(ev.act)} 취소`);
           break;
         case 'pickupCancel': // 20-3.7: what was picked after it fades, no words on screen
           ord.cut = true; renderPicker();
-          log(`플레이어, 줍기 취소 — 뒤 행동 ${ev.dropped.length}개 취소`);
+          log(`플레이어, 줍기 취소 — 이후에 선택한 행동 ${ev.dropped.length}개도 취소`);
           break;
         case 'skipped':
-          log(`${WHO[ev.who]} 쓰러짐 — ${logName(ev.act)} 처리 안 함`);
+          log(`${WHO[ev.who]} 쓰러짐 — ${logName(ev.act)} 취소`);
           break;
         case 'defenseExpired':
-          log(`공격이 오지 않아 ${WHO[ev.who]} ${ev.acts.map(a => A[a].label).join(', ')} 소멸`);
+          log(`${WHO[ev.who]} — 막을 공격이 없어 ${ev.acts.map(a => A[a].label).join(', ')} 종료`);
           break;
       }
     },
@@ -4282,7 +4282,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
 
   // ---------- input ----------
   $('clear').onclick = () => { if (picks.length) sfx('cancel'); picks = []; renderPicker(); };
-  hintOn($('clear'), '다시 고르기');
+  hintOn($('clear'), '행동 선택 모두 취소');
   $('kGo').onclick = play;
   // Camera by mouse, only while picking (UX 8-3~8-5): hold the wheel button and drag = pan over the floor, wheel = zoom,
   // wheel-button double-click = back to the automatic place. No rotation. The right button does nothing yet (its 'cancel' is still being decided).
@@ -4471,7 +4471,7 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
   $('sndBtn').onclick = () => setSnd(!sndOn);
   $('logBtn').onclick = () => foldLog(!$('logBody').classList.contains('folded')); // in the settings window (22-11.8)
   $('go').onclick = play;
-  $('modeBtn').onclick = () => { mode = mode === 'A' ? 'B' : 'A'; if (!busy) hud(); else $('modeBtn').innerHTML = `공개 방식<span class="v">‹ ${mode} ›</span>`; };
+  $('modeBtn').onclick = () => { mode = mode === 'A' ? 'B' : 'A'; if (!busy) hud(); else $('modeBtn').innerHTML = `적 의도<span class="v">‹ ${mode === 'A' ? '표시' : '숨김'} ›</span>`; };
   $('restart').onclick = () => { if (!busy) { showSettings(false); startRun(); } }; // at once, no asking again (22-7.8)
   $('buffDemo').onclick = () => { if (!busy) { showSettings(false); duelNo = 0; startDuel({ ap: A.focus.ap }); } }; // from the room too (22-7.6): it leaves the room
 

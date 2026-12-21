@@ -446,7 +446,7 @@ const KC_DATA = {
                 damage: { dice: 1, sides: 4, stat: 'str' }, daze: { stat: 'con', base: 10 }, stopsMove: false }, // failed save: next turn's clash rolls at disadvantage
     aim:      { label: '겨누기', type: 'self', kind: 'buff', intent: 'skill', cost: 1, ap: 0, turns: 2, stopsMove: true }, // ranged clash rolls at advantage; not a concentration buff
     breathe:  { label: '숨 고르기', type: 'self', kind: 'heal', intent: 'skill', cost: 1, ap: 0, heal: { dice: 1, sides: 4 }, stopsMove: true },
-    taunt:    { label: '도발', type: 'self', kind: 'buff', intent: 'skill', cost: 1, ap: 0, stopsMove: true }, // the opponent spends next turn's cost on melee attacks only
+    taunt:    { label: '도발', type: 'self', kind: 'buff', intent: 'skill', cost: 1, ap: 0, stopsMove: true, control: { force: 'melee', spendAll: true } },
     // The enemy's hand axe, picked up off the floor (items.md v0.16 3.8): thrown, it lands on the floor again. Never in the shop; price: for its resale.
     hatchet: { label: '손도끼', price: 3, type: 'ranged', kind: 'attack', item: 'thrown', intent: 'item', cost: 1, ap: 0, range: null, rollStat: 'str',
               damage: { dice: 1, sides: 6, stat: 'str' }, speed: 1, stopsMove: true },
@@ -475,12 +475,14 @@ const KC_DATA = {
       melee:  { name: '낡은 도끼', dice: 1, sides: 6, stat: 'str' },
       // Thrown weapon (duel 7.6): a ranged attack that rolls clash and damage with str; hit order still dex + speed.
       ranged: { name: '손도끼 투척', dice: 1, sides: 6, stat: 'str', rollStat: 'str', speed: 1 },
+      ammo: { action: 'ranged', item: 'hatchet', count: 'hatchets', fallback: 'melee' },
       hatchets: 1,             // hand axes a duel, every grade; none left = no ranged attack (items.md v0.19 1.2-1, test value)
       costPerTurn: 2,          // an attack, then the 1 left (prototype-duel v0.49 4.1)
       actions: ['melee', 'ranged', 'defend', 'evade', 'smash', 'rage'], // no AP (skills.md v0.28 4-1)
       choice: { melee: 0.75, ranged: 0.25 },                     // the attack picked first each turn (prototype-duel v0.49 4.1)
       restChoice: { defend: 0.15, evade: 0.15, none: 0.7 },      // with the 1 cost left after an attack (prototype-duel v0.49 4.1)
       // Situation rules, judged when the enemy picks (turn start); both can apply at once (enemy-behavior.md v0.2 1-1, prototype-duel.md 4).
+      skillOrder: ['rage', 'smash'], // equal weights by default; order preserves the seeded draw
       skillShift: 0.2,         // no skill the turn before: this much of the melee chance (after the rules below) becomes a skill pick (prototype-duel v0.52 4.1-4)
       choiceRules: {
         far:  { distOver: 3, add: { melee: -0.25, ranged: 0.25 } },              // player further than 3 m: the action
@@ -507,8 +509,27 @@ const KC_DATA = {
     },
   },
 };
-// 강타 with the second melee weapon (prototype-duel 9): the same action and the same slot, only the weapon differs.
-KC_DATA.actions.strike2 = { ...KC_DATA.actions.strike, weapon: 'melee2' };
+// Flags last for the next turn. A returning weapon carries its own reservation.
+KC_DATA.gearTriggers = {
+  evadeAp: { trigger: 'evade', use: 'restoreAp', stack: 'sum' },
+  evadeAdv: { trigger: 'evade', flag: 'dexAdv', use: 'dexClash', stack: 'once' },
+  guardCon: { trigger: 'guard', require: 'defend', flag: 'conHit', use: 'attack', stack: 'sum' },
+  recall: { trigger: 'wornHit', use: 'returnWeapon', stack: 'once' },
+  wallDice: { trigger: 'pushedWall', use: 'wallDamage', stack: 'sum' },
+};
+KC_DATA.statuses = {
+  focus: { until: 'focusUntil', concentration: true },
+  rage: { until: 'rageUntil', concentration: true },
+  awaken: { until: 'awakeUntil', concentration: true, exclusive: true },
+  oil: { until: 'coatUntil' },
+  aim: { until: 'aimUntil', advantage: 'ranged' },
+};
+for (const key of Object.keys(KC_DATA.statuses)) KC_DATA.actions[key].status = key;
+KC_DATA.actions.rend.bleed.stat = 'con';
+KC_DATA.actions.strike.perWeapon = true;
+for (const [key, a] of Object.entries(KC_DATA.actions)) {
+  if (a.perWeapon) KC_DATA.actions[key + '2'] = { ...a, weapon: a.weapon + '2', parent: key };
+}
 // Throwing a worn weapon and picking it up again (items.md v0.12 3), one action for each weapon attack. throws / picks: whose weapon.
 for (const k of ['melee', 'ranged', 'melee2', 'ranged2']) {
   KC_DATA.actions['throw_' + k] = { label: '투척', type: 'ranged', kind: 'attack', intent: 'attack', cost: 1, ap: 0, range: null, rollStat: 'str', throws: k, speed: KC_DATA.rules.throwSpeed, stopsMove: true };
