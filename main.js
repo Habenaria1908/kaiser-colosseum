@@ -3714,8 +3714,8 @@ const float KC_DITHER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11.
         if (!start) start = now;
         angle = ((now - start) / 1000 / spec.revolutionSec) * 360;
         if (tut && angle >= stopAt) { angle = stopAt; draw(); return teach(); }
-        // No press by the end of the zone: miss right there, no wait for the full turn (6-7-1).
-        if (angle >= zone + spec.guardDeg) { angle = zone + spec.guardDeg; return finish('miss'); }
+        // No press by the end of the zone and the evade's slack: miss right there, no wait for the full turn (qte.md 7-1).
+        if (angle >= R.qteEnd(zone, spec)) { angle = R.qteEnd(zone, spec); return finish('miss'); }
         draw();
         raf = requestAnimationFrame(frame);
       }

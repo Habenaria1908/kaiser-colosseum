@@ -778,14 +778,17 @@ const KC_RULES = (function (D) {
       guardDamage: Math.round(q.damage.guard * 100 - times('defend') * q.defendCut) / 100 };
   }
   // QTE judgement. angle/zoneStart in degrees, needle runs 0 -> 360.
-  // Guard zone [start, start+guard); its centre evadeDeg, if any, is the evade zone.
+  // Guard zone [start, start+guard); its centre evadeDeg, if any, is the evade zone, judged evadeSlackCells wider on each side than it is drawn (8-1).
+  const evadeSlack = evadeDeg => (evadeDeg ? D.qte.evadeSlackCells * D.qte.cellDeg : 0);
   function qteJudge(angle, zoneStart, pressed = true, { guardDeg, evadeDeg } = qteSpec()) {
     if (!pressed) return 'miss';
-    const evadeStart = zoneStart + (guardDeg - evadeDeg) / 2;
-    if (angle >= evadeStart && angle < evadeStart + evadeDeg) return 'evade';
+    const evadeStart = zoneStart + (guardDeg - evadeDeg) / 2, slack = evadeSlack(evadeDeg);
+    if (evadeDeg && angle >= evadeStart - slack && angle < evadeStart + evadeDeg + slack) return 'evade';
     if (angle >= zoneStart && angle < zoneStart + guardDeg) return 'guard';
     return 'miss';
   }
+  // Where an unpressed needle misses: the end of the guard zone or of the evade judgement, whichever is later (7-1).
+  function qteEnd(zoneStart, { guardDeg, evadeDeg } = qteSpec()) { return zoneStart + Math.max(guardDeg, (guardDeg + evadeDeg) / 2 + evadeSlack(evadeDeg)); }
   function qteZoneStart(rand, { guardDeg } = qteSpec()) { return D.qte.minStartDeg + rand() * (D.qte.maxEndDeg - guardDeg - D.qte.minStartDeg); }
   function applyQteMultiplier(dmg, mult) { return Math.floor(dmg * mult); }
 
@@ -1464,7 +1467,7 @@ const KC_RULES = (function (D) {
     };
   }
 
-  return { damageOf, weaponActions, buildStats, active, concentrationOf, source, saveOf, recallBack, apLine, costBonus, healAmount, hitTurnDeg, sideKeepDeg, wallWay, clearTurn, backChance, turnWay, turnEase, hitTurnSecOf, walkAt, pushBack, turn, seededRand, newDuel, foeAt, winHeal, coinSpots, canPrep, startPrep, endPrep, usePrep, putItem, wearFloor, newRun, packRun, readRun, enterRoom, rollShop, buy, reroll, rerollPrice, heal, sell, skillsOf, syncSkills, unslotSkill, slotSkill, moveSkill, placeSkill, fits, swapSlots, slotKeys, keepItems, wear, itemOf, resaleOf, unequip, equip, applyBuild, rewardOf, priceOf, rewardCards, takeReward, nextSection, statsOf, kindOf, hasRoom, weaponOf, playerMaxHp, enemyActs, clashQueues, startTurn, availableActions, basicActions, apCost, costOf, canChoose, enemyChances, enemyRestChances, enemyChoose, inRange, clash, qteSpec, qteJudge, qteZoneStart,
+  return { damageOf, weaponActions, buildStats, active, concentrationOf, source, saveOf, recallBack, apLine, costBonus, healAmount, hitTurnDeg, sideKeepDeg, wallWay, clearTurn, backChance, turnWay, turnEase, hitTurnSecOf, walkAt, pushBack, turn, seededRand, newDuel, foeAt, winHeal, coinSpots, canPrep, startPrep, endPrep, usePrep, putItem, wearFloor, newRun, packRun, readRun, enterRoom, rollShop, buy, reroll, rerollPrice, heal, sell, skillsOf, syncSkills, unslotSkill, slotSkill, moveSkill, placeSkill, fits, swapSlots, slotKeys, keepItems, wear, itemOf, resaleOf, unequip, equip, applyBuild, rewardOf, priceOf, rewardCards, takeReward, nextSection, statsOf, kindOf, hasRoom, weaponOf, playerMaxHp, enemyActs, clashQueues, startTurn, availableActions, basicActions, apCost, costOf, canChoose, enemyChances, enemyRestChances, enemyChoose, inRange, clash, qteSpec, qteJudge, qteEnd, qteZoneStart,
            itemsAfter, heldAfter, armedFor, applyQteMultiplier, damageRange, resolveTurn, predictRows, dist, setDist, slide, tieKnockback };
 })(typeof KC_DATA !== 'undefined' ? KC_DATA : require('./data.js'));
 // Fail loudly when data.js is missing values this code needs (e.g. a stale cached copy). Called by the screen at start and by check.js.

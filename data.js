@@ -327,17 +327,18 @@ const KC_DATA = {
   qte: {
     // By the enemy's attack: size of the guard zone in cells and the defence level (qte.md v0.27 6-2, 6-5). Anything else (the wall) is as melee.
     attacks: {
-      melee: { guardCells: 3, guardLevel: 6 },
-      ranged: { guardCells: 3, guardLevel: 6 },
-      smash: { guardCells: 3, guardLevel: 6 },
+      melee: { guardCells: 5, guardLevel: 6 },
+      ranged: { guardCells: 5, guardLevel: 6 },
+      smash: { guardCells: 5, guardLevel: 6 },
     },
     cellDeg: 12,               // the zones are counted in cells of this size (6)
     clashStep: 5,              // after a clash: one cell for each whole this much of (the player's total - the enemy's), kept within guardRange (6-3, 6-4)
-    guardRange: [3, 5],        // cells; the least is the base size, so a lost clash narrows nothing (v0.26)
+    guardRange: [5, 10],        // cells; the least is the base size, so a lost clash narrows nothing (v0.26)
     readySec: 0.4,             // window opens with the needle still as the enemy winds up; it starts turning this much later, on the hit (qte.md v0.4)
     defendCells: 1,            // the zone this many cells wider for each defend picked in the turn, after guardRange (defense.md v0.22 2-5)
     defendCut: 10,             // a guard's damage this many points lower for each defend picked: 50%, 60%, 70%, 80% off (2-5, test value)
     evadeCells: 1,             // centre of the guard zone, for each evade picked, never wider than that zone: evade (no damage) (6-1)
+    evadeSlackCells: 0.25,     // the evade is judged this many cells wider on each side than the zone shown (qte.md 8-1)
     minStartDeg: 90,           // the zone is anywhere between these two
     maxEndDeg: 270,
     damage: { evade: 0, guard: 0.5, miss: 1 },
@@ -346,7 +347,7 @@ const KC_DATA = {
     tutResultSec: 0.5,
     warnHitSec: 0.125,
     // QTE defence level (qte.md v0.27 6-5): the needle's turn between these by the attack's guardLevel and the dex difference
-    revolutionMinSec: 0.4,
+    revolutionMinSec: 0.6,
     revolutionMaxSec: 2.0,
     guardLevelDexStep: 2,
   },
